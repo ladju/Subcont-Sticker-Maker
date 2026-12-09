@@ -1710,7 +1710,7 @@
           material: parsed.material || fallbackCard?.material || '',
           color: parsed.color || fallbackCard?.color || '',
           process,
-          qty: fallbackCard?.qty || '1 PRS',
+          qty: fallbackCard?.qty || '0',
           supplier,
           artwork: null
         };
@@ -1967,7 +1967,34 @@
     function updateCardField(artIdx, cardIdx, field, value) {
       const art = appState.articles[artIdx];
       if (!art || !art.cards[cardIdx]) return;
+      const syncFields = ['article', 'stageSeason'];
+      const prevSlot0Val = art.cards[0]?.[field] ?? '';
       art.cards[cardIdx][field] = value;
+
+      if (syncFields.includes(field)) {
+        if (cardIdx === 0) {
+          // Propagate Slot 1 edits to all other slots that haven't been manually overridden
+          for (let i = 1; i < art.cards.length; i++) {
+            const c = art.cards[i];
+            const isManual = !!(c._manual && c._manual[field]);
+            if (!isManual || (c[field] ?? '') === prevSlot0Val) {
+              c[field] = value;
+              if (c._manual) delete c._manual[field];
+              const el = document.getElementById(`cell_${artIdx}_${i}_${field}`);
+              if (el && el.value !== value) el.value = value;
+            }
+          }
+        } else {
+          // Track manual override on slots 2+; re-link automatically if set back to Slot 1's value
+          const slot0Val = art.cards[0]?.[field] ?? '';
+          if (!art.cards[cardIdx]._manual) art.cards[cardIdx]._manual = {};
+          if (value === slot0Val) {
+            delete art.cards[cardIdx]._manual[field];
+          } else {
+            art.cards[cardIdx]._manual[field] = true;
+          }
+        }
+      }
     }
 
     function moveArticleBlock(artIdx, direction) {
@@ -1991,7 +2018,7 @@
         material: '',
         color: '',
         process: 'EMBROIDERY',
-        qty: '1 PRS',
+        qty: '0',
         supplier: 'CBMJ',
         artwork: null
       });
@@ -2172,9 +2199,10 @@
         const buildFieldRow = (label, field, isTextarea = false) => {
           return cards.map((card, cIdx) => {
             const val = card[field] || '';
+            const cellId = `cell_${artIdx}_${cIdx}_${field}`;
             const inputHtml = isTextarea
-              ? `<textarea rows="2" oninput="updateCardField(${artIdx}, ${cIdx}, '${field}', this.value)" class="excel-cell-input text-[11px] font-bold uppercase">${escapeHtml(val)}</textarea>`
-              : `<input type="text" value="${escapeHtml(val)}" oninput="updateCardField(${artIdx}, ${cIdx}, '${field}', this.value)" class="excel-cell-input text-[11px] font-bold uppercase" />`;
+              ? `<textarea id="${cellId}" rows="2" oninput="updateCardField(${artIdx}, ${cIdx}, '${field}', this.value)" class="excel-cell-input text-[11px] font-bold uppercase">${escapeHtml(val)}</textarea>`
+              : `<input id="${cellId}" type="text" value="${escapeHtml(val)}" oninput="updateCardField(${artIdx}, ${cIdx}, '${field}', this.value)" class="excel-cell-input text-[11px] font-bold uppercase" />`;
             return `
               <td class="bg-slate-50/70 text-[10px] font-semibold text-slate-600 text-right px-1.5 py-1 select-none">${label}</td>
               <td class="bg-white p-0">${inputHtml}</td>
