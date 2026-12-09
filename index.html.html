@@ -1,0 +1,2605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Footwear Techpack → Subcontract Excel Converter</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PDF.js for client-side PDF rendering & spatial text extraction -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- ExcelJS for exact styled .xlsx generation with embedded images -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+
+    .mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* Excel Grid Visual Fidelity */
+    .excel-table {
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    .excel-table th,
+    .excel-table td {
+      border: 1px solid #1e293b;
+      vertical-align: middle;
+    }
+
+    .excel-cell-input {
+      width: 100%;
+      background: transparent;
+      border: none;
+      outline: none;
+      resize: none;
+      font-family: 'Inter', sans-serif;
+      line-height: 1.25;
+      padding: 3px 5px;
+      transition: background-color 0.15s ease;
+    }
+
+    .excel-cell-input:hover {
+      background-color: rgba(59, 130, 246, 0.06);
+    }
+
+    .excel-cell-input:focus {
+      background-color: #eff6ff;
+      box-shadow: inset 0 0 0 2px #2563eb;
+    }
+
+    /* Artwork Paste Box Styling */
+    .artwork-paste-box {
+      transition: all 0.15s ease;
+      cursor: pointer;
+    }
+
+    .artwork-paste-box:hover {
+      background-color: #f8fafc;
+    }
+
+    .artwork-paste-box:focus {
+      outline: none;
+      background-color: #eff6ff;
+      box-shadow: inset 0 0 0 2px #2563eb;
+    }
+
+    .artwork-paste-box.drag-active {
+      background-color: #dbeafe;
+      box-shadow: inset 0 0 0 2px #2563eb;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #e2e8f0;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #94a3b8;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #64748b;
+    }
+
+    /* Cropper Overlay */
+    #cropSelection {
+      border: 2px dashed #ef4444;
+      background: rgba(239, 68, 68, 0.15);
+      box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.55);
+      pointer-events: none;
+    }
+
+    /* Hidden on screen, rendered cleanly during direct print */
+    #print-exact-sheet {
+      display: none;
+    }
+
+    /* =====================================================================
+       EXACT A4 PORTRAIT PRINT STYLESHEET (4 BLOCKS PER A4 SHEET)
+       ===================================================================== */
+    @media print {
+      @page {
+        size: A4 portrait;
+        margin: 6mm 6mm 6mm 6mm;
+      }
+
+      html, body {
+        background: #ffffff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+
+      .no-print, header, main, #cropModal, #supplierModal, #modelProfileModal, #toastContainer, #supplierDropdownMenu, #globalPdfDropOverlay {
+        display: none !important;
+      }
+
+      #print-exact-sheet {
+        display: block !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+      }
+
+      .exact-print-page {
+        width: 100%;
+        page-break-after: always;
+        break-after: page;
+        padding-top: 2px;
+      }
+
+      .exact-print-page:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+
+      .exact-print-block-table {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+        font-family: 'Calibri', 'Arial', 'Inter', sans-serif;
+        color: #000000;
+        border-left: 0.75pt solid #000000;
+        border-right: 0.75pt solid #000000;
+        border-bottom: 0.75pt solid #000000;
+        margin-top: -0.75pt;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      .exact-print-page .exact-print-block-table:first-child {
+        margin-top: 0;
+        border-top: 0.75pt solid #000000;
+      }
+
+      .exact-print-block-table th,
+      .exact-print-block-table td {
+        border: 0.5pt solid #000000;
+        padding: 0.5px 2px;
+        line-height: 1.04;
+        vertical-align: middle;
+        overflow: hidden;
+        word-break: break-word;
+        overflow-wrap: break-word;
+      }
+
+      .exact-print-block-table .ep-row-team th {
+        background-color: #000000 !important;
+        color: #ffffff !important;
+        font-weight: 700;
+        font-size: 6pt;
+        text-align: center;
+        height: 8.5pt;
+        letter-spacing: 0.02em;
+        border-color: #000000;
+      }
+
+      .exact-print-block-table.ep-dense .ep-row-team th {
+        font-size: 5.2pt;
+      }
+
+      .exact-print-block-table .ep-lbl {
+        text-align: right;
+        font-weight: 400;
+        font-size: 4.5pt;
+        color: #000000;
+        background: #ffffff !important;
+      }
+
+      .exact-print-block-table.ep-dense .ep-lbl {
+        font-size: 3.7pt;
+      }
+
+      .exact-print-block-table .ep-val {
+        text-align: left;
+        font-weight: 700;
+        font-size: 4.7pt;
+        color: #000000;
+        background: #ffffff !important;
+      }
+
+      .exact-print-block-table.ep-dense .ep-val {
+        font-size: 3.9pt;
+      }
+
+      .exact-print-block-table .ep-val-sm {
+        font-size: 4.1pt;
+        line-height: 1.02;
+      }
+
+      .exact-print-block-table.ep-dense .ep-val-sm {
+        font-size: 3.5pt;
+        line-height: 1.01;
+      }
+
+      .exact-print-block-table .ep-row-std td {
+        height: 8.5pt;
+      }
+
+      .exact-print-block-table .ep-row-mat td {
+        height: 19pt;
+      }
+
+      .exact-print-block-table .ep-row-col td {
+        height: 17pt;
+      }
+
+      .exact-print-block-table .ep-row-art td {
+        height: 48pt;
+        padding: 1.5px;
+        text-align: center;
+        vertical-align: middle;
+        background: #ffffff !important;
+      }
+
+      .exact-print-block-table .ep-row-art img {
+        max-width: 96%;
+        max-height: 45pt;
+        width: auto;
+        height: auto;
+        object-fit: contain;
+        display: inline-block;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Navigation Header -->
+  <header class="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-30 shadow-md no-print">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <!-- Parkland Brand Badge (Clean Monogram Only) -->
+        <div class="w-12 h-12 rounded-xl bg-white flex items-center justify-center p-1.5 shadow-inner border border-slate-200 shrink-0" title="Parkland">
+          <svg viewBox="20 12 180 144" class="w-full h-full" xmlns="http://www.w3.org/2000/svg" aria-label="Parkland Logo">
+            <g fill="#0172AE">
+              <!-- Right Half of Parkland Monogram -->
+              <path d="M113 18 H134 C156 18 171 31 171 50 C171 67 157 79 135 79 V68 C149 68 158 60 158 49 C158 37 148 29 133 29 H125 V146 C125 148 123 150 121 150 H116 C114 150 113 148 113 146 V18 Z" />
+              <path d="M130 50 H143 C169 50 186 67 186 90 C186 112 170 127 147 127 C146 127 146 124 148 122 C163 116 172 104 172 89 C172 72 160 61 142 61 V146 C142 148 140 150 138 150 H133 C131 150 130 148 130 146 V50 Z" />
+              <!-- Left Half of Parkland Monogram (Horizontal Mirror around x=110) -->
+              <g transform="translate(220, 0) scale(-1, 1)">
+                <path d="M113 18 H134 C156 18 171 31 171 50 C171 67 157 79 135 79 V68 C149 68 158 60 158 49 C158 37 148 29 133 29 H125 V146 C125 148 123 150 121 150 H116 C114 150 113 148 113 146 V18 Z" />
+                <path d="M130 50 H143 C169 50 186 67 186 90 C186 112 170 127 147 127 C146 127 146 124 148 122 C163 116 172 104 172 89 C172 72 160 61 142 61 V146 C142 148 140 150 138 150 H133 C131 150 130 148 130 146 V50 Z" />
+              </g>
+            </g>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight">Techpack → Subcontract Converter</h1>
+            <span class="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full">
+              100% Free & Offline
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">Auto-detects New Balance techpacks into standardized A4 Subcontract Sheets (5, 6, or more components)</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" onclick="openModelProfileModal()"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-400/30 transition cursor-pointer shadow-xs">
+          <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+          <span>Model Profile: <strong id="headerModelBadge">9060</strong></span>
+        </button>
+
+        <button type="button" id="loadSampleBtn"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>
+          <span>Load 4-Block Sample</span>
+        </button>
+
+        <button type="button" id="addBlankArticleBtn"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+          <i data-lucide="plus-square" class="w-3.5 h-3.5 text-sky-400"></i>
+          <span>Add Blank Article</span>
+        </button>
+
+        <button type="button" id="clearAllBtn"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-red-950 text-slate-300 hover:text-red-300 border border-slate-700 transition cursor-pointer">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          <span>Clear</span>
+        </button>
+
+        <!-- Air-Gapped Offline HTML Bundle Download -->
+        <button type="button" id="downloadOfflineAppBtn"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 transition cursor-pointer"
+          title="Download a 100% self-contained offline .html file with bundled PDF.js & ExcelJS">
+          <i data-lucide="hard-drive-download" class="w-3.5 h-3.5 text-amber-300"></i>
+          <span>Offline Bundle (.html)</span>
+        </button>
+
+        <!-- Primary Print Directly Button -->
+        <button type="button" id="printDirectBtn"
+          class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-900/40 transition cursor-pointer">
+          <i data-lucide="printer" class="w-4 h-4"></i>
+          <span>Print A4 Sheet</span>
+        </button>
+
+        <!-- Optional Excel Export Button -->
+        <button type="button" id="exportExcelBtn"
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-950/40 transition cursor-pointer">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+          <span>Export Excel (.xlsx)</span>
+          <span class="text-[10px] font-normal text-emerald-100 bg-emerald-800/60 px-1.5 py-0.5 rounded">Optional</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5 no-print">
+
+    <!-- Top Control & Upload Strip -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+      <!-- PDF Dropzone (7 cols) -->
+      <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col justify-between">
+        <div id="dropZone"
+          class="border-2 border-dashed border-slate-300 hover:border-red-500 hover:bg-red-50/30 rounded-xl p-5 text-center transition flex flex-col items-center justify-center min-h-[148px]">
+          <div class="w-11 h-11 rounded-full bg-red-50 text-red-600 flex items-center justify-center mb-2 border border-red-100">
+            <i data-lucide="upload-cloud" class="w-6 h-6"></i>
+          </div>
+          <p class="text-sm font-bold text-slate-800">Drag & drop New Balance PDF techpacks anywhere on this page, or select files below</p>
+          <p class="text-xs text-slate-500 mt-1">Supports single or batch multi-PDF extraction (e.g., G9060, U9060, 204L, Grade/Pre/Infant sheets)</p>
+
+          <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <label for="pdfFileInput"
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white shadow-sm transition cursor-pointer">
+              <i data-lucide="folder-open" class="w-4 h-4"></i>
+              <span>Choose PDF File(s)</span>
+            </label>
+            <input type="file" id="pdfFileInput" multiple accept=".pdf,application/pdf"
+              class="text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-slate-300 file:text-xs file:font-semibold file:bg-slate-50 file:text-slate-700 hover:file:bg-slate-100 cursor-pointer" />
+          </div>
+        </div>
+
+        <!-- Unified Upload Progress & Status Console -->
+        <div id="uploadConsole" class="hidden mt-3 space-y-2">
+          <div id="progressBarWrapper" class="bg-slate-900 text-white rounded-xl p-3 border border-slate-700 shadow-xs">
+            <div class="flex items-center justify-between gap-2 text-xs mb-1.5">
+              <div class="flex items-center gap-2 min-w-0">
+                <span id="progressSpinner" class="w-3.5 h-3.5 rounded-full border-2 border-amber-400 border-t-transparent animate-spin shrink-0"></span>
+                <span id="progressStatusLabel" class="font-semibold truncate text-slate-100">Preparing PDF...</span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span id="progressPercentText" class="mono font-extrabold text-amber-400">0%</span>
+                <span id="progressStateBadge" class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                  LOADING
+                </span>
+              </div>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div id="progressBarFill" class="h-full bg-gradient-to-r from-red-500 via-amber-400 to-emerald-400 transition-all duration-300 ease-out" style="width: 0%;"></div>
+            </div>
+          </div>
+
+          <div id="uploadStatusBanner" class="px-3 py-2 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-between gap-2">
+            <span id="uploadStatusText">Ready</span>
+            <button type="button" id="retryLastPdfBtn" class="hidden px-2.5 py-1 rounded bg-slate-800 text-white text-[11px] font-semibold hover:bg-slate-700 cursor-pointer">
+              Re-run Extraction
+            </button>
+          </div>
+        </div>
+
+        <!-- Uploaded PDF Chips -->
+        <div id="uploadedFilesBar" class="mt-3 flex flex-wrap items-center gap-2 empty:hidden"></div>
+      </div>
+
+      <!-- Workbook & Model Profile Settings (5 cols) -->
+      <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col justify-between space-y-3">
+        <div>
+          <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Active Shoe Model Profile</label>
+          <div class="flex items-center gap-1.5">
+            <select id="activeModelSelect"
+              class="flex-1 min-w-0 px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:border-indigo-500 outline-none uppercase">
+            </select>
+            <button type="button" onclick="openModelProfileModal()"
+              class="px-3 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shrink-0 transition cursor-pointer"
+              title="Edit Model BOM Rules & Component Templates">
+              Model Rules
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Team Header (Row 1)</label>
+            <input type="text" id="teamNameInput" value="WATI TEAM"
+              class="w-full px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none uppercase" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Excel Worksheet Tab</label>
+            <input type="text" id="sheetNameInput" value="SPEED 9060"
+              class="w-full px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none uppercase" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Export File Name</label>
+            <input type="text" id="fileNameInput" value="SUBCONT_S2-27_SPEED_9060.xlsx"
+              class="w-full px-3 py-1.5 text-xs font-medium mono rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Extraction Engine</label>
+            <div class="w-full px-3 py-2 text-xs font-bold rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+              <span class="truncate">100% Offline Local Parser (Free)</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <span id="summaryStats">0 Article Blocks · 0 Component Cards</span>
+          <span class="text-emerald-600 font-semibold">● Exact A4 4-Block Matrix Ready</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Subcontract Excel Sheet Live Preview & Editor -->
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <i data-lucide="table" class="w-4 h-4 text-emerald-600"></i>
+          <div>
+            <h2 class="text-xs sm:text-sm font-bold text-slate-800">Live Subcontract Sheet Preview & Inline Editor (Dynamic Columns A : J / L / N+)</h2>
+            <p class="text-[11px] text-slate-500">
+              Click any cell to edit individually (including <strong>ARTICLE</strong> &amp; <strong>SIZE</strong> per card), click an Artwork Box and press <kbd class="px-1 py-0.5 bg-slate-200 rounded text-[10px] font-bold">Ctrl+V</kbd> to paste a picture, then click <strong>Print A4 Sheet</strong>.
+            </p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold border border-indigo-100">
+            <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span> EMBROIDERY (CBMJ)
+          </span>
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-semibold border border-amber-100">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> SCREEN PRINT (INHOUSE)
+          </span>
+        </div>
+      </div>
+
+      <!-- Empty State -->
+      <div id="emptyState" class="p-12 text-center">
+        <div class="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+          <i data-lucide="file-text" class="w-7 h-7"></i>
+        </div>
+        <h3 class="text-sm font-bold text-slate-800">No Techpack Articles Loaded Yet</h3>
+        <p class="text-xs text-slate-500 max-w-md mx-auto mt-1">
+          Select or drop one or more New Balance PDF techpacks above (runs 100% locally &amp; offline with your Model Rules — no internet or API key required), or click <strong>Load 4-Block Sample</strong>.
+        </p>
+        <div class="mt-4 flex flex-wrap justify-center gap-2">
+          <label for="pdfFileInput"
+            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white shadow-xs transition cursor-pointer">
+            <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+            <span>Upload Techpack PDF</span>
+          </label>
+          <button type="button" onclick="document.getElementById('loadSampleBtn').click()"
+            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-500"></i>
+            <span>Load 4-Block Sample</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Horizontal Scrollable Spreadsheet Container -->
+      <div id="sheetContainer" class="hidden overflow-x-auto p-4 bg-slate-100/70 space-y-6">
+        <!-- Article blocks injected dynamically -->
+      </div>
+    </div>
+
+    <!-- Rendered PDF Reference Pages (for quick visual verification & manual artwork cropping) -->
+    <div id="pdfReferenceSection" class="hidden bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="image" class="w-4 h-4 text-red-600"></i>
+          <h2 class="text-xs sm:text-sm font-bold text-slate-800">Rendered Techpack Reference Pages (Optional Crop Tool)</h2>
+        </div>
+        <span class="text-[11px] text-slate-500">Tip: Copy screenshots with Win+Shift+S and paste directly (Ctrl+V) into any Artwork Box above, or crop here</span>
+      </div>
+      <div id="pdfPagesGrid" class="p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <!-- Rendered PDF page thumbnails injected here -->
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Dedicated Exact-Format A4 Print Container (Populated right before window.print()) -->
+  <div id="print-exact-sheet"></div>
+
+  <!-- Interactive Artwork Cropper Modal -->
+  <div id="cropModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold flex items-center gap-2">
+            <i data-lucide="crop" class="w-4 h-4 text-red-400"></i>
+            <span>Crop Component Artwork from Techpack</span>
+          </h3>
+          <p id="cropModalSubtitle" class="text-xs text-slate-400 mt-0.5">Click and drag across the component sketch on the techpack below</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <select id="cropPageSelector" class="bg-slate-800 text-white text-xs rounded-lg px-2.5 py-1.5 border border-slate-700 outline-none">
+            <!-- Options populated dynamically -->
+          </select>
+          <button type="button" id="closeCropModalBtn" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white cursor-pointer">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <div id="cropViewport" class="flex-1 overflow-auto bg-slate-800 p-4 flex items-center justify-center relative select-none">
+        <div id="cropCanvasWrapper" class="relative inline-block shadow-2xl cursor-crosshair">
+          <img id="cropSourceImg" src="" alt="Techpack Page" class="max-w-full max-h-[68vh] block pointer-events-none" />
+          <div id="cropSelection" class="hidden absolute"></div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+        <span class="text-xs text-slate-500">Drag a rectangle around the callout sketch (e.g., Backtab, Tongue Badge, Throatstay, Medial N, Lateral N)</span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="cancelCropBtn" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer">
+            Cancel
+          </button>
+          <button type="button" id="applyCropBtn" disabled class="px-4 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 disabled:opacity-40 text-white shadow-xs cursor-pointer">
+            Insert Cropped Artwork
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Supplier Manager Modal -->
+  <div id="supplierModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden">
+      <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+        <h3 class="text-sm font-bold flex items-center gap-2">
+          <i data-lucide="factory" class="w-4 h-4 text-emerald-400"></i>
+          <span>Manage Subcontract Suppliers</span>
+        </h3>
+        <button type="button" onclick="closeSupplierModal()" class="p-1 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <form id="addSupplierForm" class="flex gap-2">
+          <input type="text" id="newSupplierInput" placeholder="Enter supplier name (e.g. PT. MITRA)"
+            class="flex-1 px-3 py-2 text-xs font-bold uppercase rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none" required />
+          <button type="submit"
+            class="px-4 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-xs transition cursor-pointer">
+            Add
+          </button>
+        </form>
+
+        <div>
+          <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">Available Supplier Presets</div>
+          <div id="supplierListContainer" class="max-h-56 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
+        <button type="button" onclick="closeSupplierModal()"
+          class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white cursor-pointer">
+          Done
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shoe Model Rules & Component Templates Modal -->
+  <div id="modelProfileModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center">
+            <i data-lucide="cpu" class="w-4 h-4 text-white"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold">Shoe Model Rules &amp; Component Templates</h3>
+            <p class="text-[11px] text-slate-400">Configure BOM keyword mappings, add 5, 6, or 7+ components (e.g. 204L Adult), or delete/reset models</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModelProfileModal()" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 flex-1">
+        <!-- Profile Selector & Actions Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="text-xs font-bold text-slate-700">Editing Profile:</label>
+            <select id="modalProfileSelect" onchange="selectEditingModelProfile(this.value)"
+              class="px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white outline-none uppercase">
+            </select>
+            <button type="button" onclick="createNewModelProfile()"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> New Model
+            </button>
+            <button type="button" id="deleteModelProfileBtn" onclick="deleteEditingModelProfile()"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 disabled:opacity-40 cursor-pointer">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+            </button>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="exportModelProfilesJson()"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 cursor-pointer"
+              title="Export all model rules as a JSON file to share with coworkers">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> Export .JSON
+            </button>
+            <label class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 cursor-pointer"
+              title="Import model rules JSON file">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i> Import .JSON
+              <input type="file" accept=".json,application/json" onchange="importModelProfilesJson(event)" class="hidden" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Model Metadata -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Model Code / Name</label>
+            <input type="text" id="profileNameInput" placeholder="e.g. 204L or 1906R"
+              class="w-full px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 uppercase outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Article Prefix Pattern(s)</label>
+            <input type="text" id="profilePrefixesInput" placeholder="e.g. 204L, G204L, U204L"
+              class="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-300 uppercase outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Default Sheet Tab Name</label>
+            <input type="text" id="profileSheetTabInput" placeholder="e.g. KIDS 204L"
+              class="w-full px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 uppercase outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+
+        <!-- Dynamic Component Mapping Table (Supports 5, 6, or more columns!) -->
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div>
+              <h4 class="text-xs font-bold text-slate-800">Subcontract Component &amp; Process Mapping Rules (5, 6, or More Columns)</h4>
+              <span class="text-[11px] text-slate-500">Comma-separated techpack BOM labels searched in order · Add extra rows for 6+ component models like 204L Adult</span>
+            </div>
+            <button type="button" onclick="addSlotToEditingProfile()"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-2xs transition cursor-pointer">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Component / Process
+            </button>
+          </div>
+          <div class="border border-slate-200 rounded-xl overflow-x-auto">
+            <table class="w-full text-xs border-collapse">
+              <thead class="bg-slate-100 text-slate-600 text-[11px] uppercase">
+                <tr>
+                  <th class="py-2 px-2.5 text-left border-b border-slate-200 w-14">Col</th>
+                  <th class="py-2 px-2.5 text-left border-b border-slate-200 w-40">Excel Component</th>
+                  <th class="py-2 px-2.5 text-left border-b border-slate-200">Techpack BOM Keywords (Comma-separated)</th>
+                  <th class="py-2 px-2.5 text-left border-b border-slate-200 w-36">Default Process</th>
+                  <th class="py-2 px-2.5 text-left border-b border-slate-200 w-32">Supplier</th>
+                  <th class="py-2 px-2 text-center border-b border-slate-200 w-10"></th>
+                </tr>
+              </thead>
+              <tbody id="profileSlotsTableBody" class="divide-y divide-slate-200">
+                <!-- Populated dynamically -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Saved Template Examples -->
+        <div class="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
+              <i data-lucide="bookmark-check" class="w-4 h-4 text-indigo-600"></i>
+              <span>Saved Template Examples in This Profile: <strong id="profileExampleCount">0</strong> template(s)</span>
+            </div>
+            <p class="text-[11px] text-indigo-700 mt-0.5">
+              Tip: Edit any extracted block on the main screen and click <strong>"Save as Model Rule"</strong> on that block to save its material/color/supplier layout as a reusable fallback template.
+            </p>
+          </div>
+          <button type="button" onclick="clearProfileExamples()"
+            class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white hover:bg-indigo-100 text-indigo-700 border border-indigo-200 cursor-pointer">
+            Clear Templates
+          </button>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+        <button type="button" onclick="resetDefaultModelProfiles()"
+          class="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer">
+          Reset Default Profiles
+        </button>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="closeModelProfileModal()"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer">
+            Cancel
+          </button>
+          <button type="button" onclick="saveEditingModelProfile()"
+            class="px-4 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-xs cursor-pointer">
+            Save &amp; Activate Profile
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none no-print"></div>
+
+  <!-- Custom Supplier Popover Menu (Works reliably in all browsers & modals) -->
+  <div id="supplierDropdownMenu" class="hidden fixed z-[60] w-44 bg-white rounded-xl shadow-2xl border border-slate-200 py-1 text-xs no-print"></div>
+
+  <script>
+    // =========================================================================
+    // 1. INITIALIZATION, MODEL PROFILES & APPLICATION STATE
+    // =========================================================================
+    if (window.pdfjsLib) {
+      // Setting workerSrc to empty string forces PDF.js into reliable in-thread mode
+      // so it works seamlessly inside sandboxed previews, file://, and offline PCs.
+      pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+    }
+
+    const DEFAULT_SUPPLIERS = ['CBMJ', 'INHOUSE'];
+    const SUPPLIER_STORAGE_KEY = 'nb_subcont_custom_suppliers_v1';
+    const MODEL_PROFILES_STORAGE_KEY = 'nb_subcont_model_profiles_v2';
+
+    const DEFAULT_MODEL_PROFILES = [
+      {
+        id: 'model_9060',
+        name: '9060',
+        prefixes: ['9060', 'G9060', 'U9060', 'P9060', 'I9060'],
+        sheetTab: 'SPEED 9060',
+        isBuiltIn: true,
+        slots: [
+          { component: 'BACKTAB', keywords: ['BACK TAB', "FOXING O'LAY", 'BACK TAB/FOXING', 'HEEL TAB'], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' },
+          { component: 'TONGUE LOGO/BADGE', keywords: ['TONGUE BADGE', 'TONGUE LOGO', 'TONGUE DETAIL'], defaultProcess: 'SCREEN PRINT', defaultSupplier: 'INHOUSE' },
+          { component: 'THROATSTAY', keywords: ['U THROAT STAY', 'THROAT STAY', 'EYESTAY'], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' },
+          { component: 'N LOGO MEDIAL', keywords: ['MEDIAL N LOGO', "MED'N", "MED' N", 'LATERAL & MEDIAL N LOGO'], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' },
+          { component: 'N LOGO LATERAL', keywords: ['LATERAL N LOGO', "LAT'N", "LAT' N", 'LATERAL & MEDIAL N LOGO'], defaultProcess: 'SCREEN PRINT ROKOK', defaultSupplier: 'INHOUSE' }
+        ],
+        examples: []
+      },
+      {
+        id: 'model_204l',
+        name: '204L',
+        prefixes: ['204L', 'G204L', 'U204L', 'P204L', 'I204L'],
+        sheetTab: 'KIDS 204L',
+        isBuiltIn: true,
+        slots: [
+          { component: 'BACKTAB', keywords: ['BACK TAB', 'HEEL TAB', 'FOXING', "COLLAR O'LAY"], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' },
+          { component: 'TONGUE LOGO/BADGE', keywords: ['TONGUE BADGE', 'TONGUE LABEL', 'TONGUE TOP'], defaultProcess: 'SCREEN PRINT', defaultSupplier: 'INHOUSE' },
+          { component: 'THROATSTAY', keywords: ['THROAT STAY', 'U THROAT', 'EYESTAY', "FOREFOOT O'LAY"], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' },
+          { component: 'N LOGO MEDIAL', keywords: ['MEDIAL N', "MED'N", 'N LOGO'], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' },
+          { component: 'N LOGO LATERAL', keywords: ['LATERAL N', "LAT'N", 'N LOGO'], defaultProcess: 'SCREEN PRINT ROKOK', defaultSupplier: 'INHOUSE' },
+          { component: 'SADDLE / QUARTER', keywords: ['SADDLE', 'QUARTER', 'SIDE PANEL'], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' }
+        ],
+        examples: []
+      },
+      {
+        id: 'model_1906r',
+        name: '1906R',
+        prefixes: ['1906', 'M1906', 'U1906', 'G1906', 'P1906'],
+        sheetTab: 'LIFESTYLE 1906R',
+        isBuiltIn: true,
+        slots: [
+          { component: 'BACKTAB', keywords: ['BACK TAB', 'HEEL TAB', 'HEEL COUNTER', 'FOXING'], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' },
+          { component: 'TONGUE LOGO/BADGE', keywords: ['TONGUE BADGE', 'TONGUE LOGO', 'TONGUE TOP'], defaultProcess: 'SCREEN PRINT', defaultSupplier: 'INHOUSE' },
+          { component: 'THROATSTAY', keywords: ['THROAT STAY', 'EYESTAY', 'TOE BOX'], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' },
+          { component: 'N LOGO MEDIAL', keywords: ['MEDIAL N', 'N-LOCK', "MED'N"], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' },
+          { component: 'N LOGO LATERAL', keywords: ['LATERAL N', 'N-LOCK', "LAT'N"], defaultProcess: 'SCREEN PRINT', defaultSupplier: 'INHOUSE' }
+        ],
+        examples: []
+      },
+      {
+        id: 'model_2002r',
+        name: '2002R',
+        prefixes: ['2002', 'M2002', 'U2002', 'G2002'],
+        sheetTab: 'LIFESTYLE 2002R',
+        isBuiltIn: true,
+        slots: [
+          { component: 'BACKTAB', keywords: ['BACK TAB', 'HEEL TAB', "FOXING O'LAY"], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' },
+          { component: 'TONGUE LOGO/BADGE', keywords: ['TONGUE BADGE', 'TONGUE LOGO'], defaultProcess: 'SCREEN PRINT', defaultSupplier: 'INHOUSE' },
+          { component: 'THROATSTAY', keywords: ['THROAT STAY', 'EYESTAY', 'VAMP'], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' },
+          { component: 'N LOGO MEDIAL', keywords: ['MEDIAL N', "MED'N"], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' },
+          { component: 'N LOGO LATERAL', keywords: ['LATERAL N', "LAT'N"], defaultProcess: 'SCREEN PRINT', defaultSupplier: 'INHOUSE' }
+        ],
+        examples: []
+      }
+    ];
+
+    function loadSavedSuppliers() {
+      try {
+        const raw = localStorage.getItem(SUPPLIER_STORAGE_KEY);
+        if (!raw) return [...DEFAULT_SUPPLIERS];
+        const parsed = JSON.parse(raw);
+        const merged = Array.from(new Set([...DEFAULT_SUPPLIERS, ...(Array.isArray(parsed) ? parsed : [])]))
+          .map(s => String(s || '').trim().toUpperCase())
+          .filter(Boolean);
+        return merged.length ? merged : [...DEFAULT_SUPPLIERS];
+      } catch (e) {
+        return [...DEFAULT_SUPPLIERS];
+      }
+    }
+
+    function saveSuppliersToStorage(list) {
+      try {
+        localStorage.setItem(SUPPLIER_STORAGE_KEY, JSON.stringify(list));
+      } catch (e) { /* ignore */ }
+    }
+
+    function loadModelProfiles() {
+      try {
+        const raw = localStorage.getItem(MODEL_PROFILES_STORAGE_KEY);
+        if (!raw) return JSON.parse(JSON.stringify(DEFAULT_MODEL_PROFILES));
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        return JSON.parse(JSON.stringify(DEFAULT_MODEL_PROFILES));
+      } catch (e) {
+        return JSON.parse(JSON.stringify(DEFAULT_MODEL_PROFILES));
+      }
+    }
+
+    function saveModelProfilesToStorage(profiles) {
+      try {
+        localStorage.setItem(MODEL_PROFILES_STORAGE_KEY, JSON.stringify(profiles));
+      } catch (e) { /* ignore */ }
+    }
+
+    const appState = {
+      articles: [],
+      renderedPages: [],
+      uploadedFiles: [],
+      lastRawFiles: [],
+      suppliers: loadSavedSuppliers(),
+      modelProfiles: loadModelProfiles(),
+      activeModelId: 'model_9060',
+      activeCropTarget: null,
+      cropRect: null,
+      isDraggingCrop: false,
+      cropStart: { x: 0, y: 0 }
+    };
+
+    if (!appState.modelProfiles.some(m => m.id === appState.activeModelId)) {
+      appState.activeModelId = appState.modelProfiles[0]?.id || 'model_9060';
+    }
+
+    let editingModelProfileId = appState.activeModelId;
+    let editingSlotsDraft = [];
+
+    function getActiveModelProfile() {
+      return appState.modelProfiles.find(m => m.id === appState.activeModelId) || appState.modelProfiles[0];
+    }
+
+    function colIndexToExcelLetter(idx) {
+      let s = '';
+      let n = idx + 1;
+      while (n > 0) {
+        const mod = (n - 1) % 26;
+        s = String.fromCharCode(65 + mod) + s;
+        n = Math.floor((n - mod) / 26);
+      }
+      return s;
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      if (!container) return;
+      const styles = {
+        info: 'bg-slate-900 text-white border-slate-700',
+        success: 'bg-emerald-700 text-white border-emerald-500',
+        warning: 'bg-amber-600 text-white border-amber-400',
+        error: 'bg-red-700 text-white border-red-500'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-xl text-xs font-semibold flex items-center gap-2 max-w-sm transition-all duration-200 ${styles[type] || styles.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(8px)';
+        setTimeout(() => el.remove(), 220);
+      }, 3600);
+    }
+
+    function refreshIcons() {
+      if (window.lucide && typeof lucide.createIcons === 'function') {
+        lucide.createIcons();
+      }
+    }
+
+    // =========================================================================
+    // 2. MODEL PROFILE SYNCHRONIZATION & RULES MODAL
+    // =========================================================================
+    function syncModelProfileSelectors() {
+      const activeSelect = document.getElementById('activeModelSelect');
+      const headerBadge = document.getElementById('headerModelBadge');
+      const activeProfile = getActiveModelProfile();
+
+      if (activeSelect) {
+        activeSelect.innerHTML = appState.modelProfiles.map(m =>
+          `<option value="${escapeHtml(m.id)}" ${m.id === appState.activeModelId ? 'selected' : ''}>${escapeHtml(m.name)} (${m.slots.length} cols · ${(m.examples || []).length} templates)</option>`
+        ).join('');
+      }
+      if (headerBadge && activeProfile) {
+        headerBadge.textContent = activeProfile.name;
+      }
+    }
+
+    document.getElementById('activeModelSelect').addEventListener('change', (e) => {
+      appState.activeModelId = e.target.value;
+      const profile = getActiveModelProfile();
+      if (profile) {
+        document.getElementById('sheetNameInput').value = profile.sheetTab || profile.name;
+        document.getElementById('fileNameInput').value = `SUBCONT_${(profile.sheetTab || profile.name).replace(/\s+/g, '_')}.xlsx`;
+      }
+      syncModelProfileSelectors();
+      showToast(`Activated Model Profile: ${profile?.name || ''}`, 'info');
+    });
+
+    function openModelProfileModal() {
+      editingModelProfileId = appState.activeModelId;
+      populateModelProfileModal();
+      document.getElementById('modelProfileModal').classList.remove('hidden');
+      refreshIcons();
+    }
+
+    function closeModelProfileModal() {
+      closeSupplierDropdown();
+      document.getElementById('modelProfileModal').classList.add('hidden');
+    }
+
+    function populateModelProfileModal() {
+      const select = document.getElementById('modalProfileSelect');
+      select.innerHTML = appState.modelProfiles.map(m =>
+        `<option value="${escapeHtml(m.id)}" ${m.id === editingModelProfileId ? 'selected' : ''}>${escapeHtml(m.name)}</option>`
+      ).join('');
+
+      const profile = appState.modelProfiles.find(m => m.id === editingModelProfileId) || appState.modelProfiles[0];
+      if (!profile) return;
+      editingModelProfileId = profile.id;
+
+      document.getElementById('profileNameInput').value = profile.name || '';
+      document.getElementById('profilePrefixesInput').value = (profile.prefixes || []).join(', ');
+      document.getElementById('profileSheetTabInput').value = profile.sheetTab || '';
+      document.getElementById('profileExampleCount').textContent = (profile.examples || []).length;
+
+      const deleteBtn = document.getElementById('deleteModelProfileBtn');
+      deleteBtn.disabled = appState.modelProfiles.length <= 1;
+
+      editingSlotsDraft = JSON.parse(JSON.stringify(profile.slots || []));
+      renderProfileSlotsTable();
+    }
+
+    function selectEditingModelProfile(profileId) {
+      editingModelProfileId = profileId;
+      populateModelProfileModal();
+    }
+
+    function renderProfileSlotsTable() {
+      const tbody = document.getElementById('profileSlotsTableBody');
+      if (!tbody) return;
+      tbody.innerHTML = editingSlotsDraft.map((slot, idx) => {
+        const col1 = colIndexToExcelLetter(idx * 2);
+        const col2 = colIndexToExcelLetter(idx * 2 + 1);
+        const kwText = Array.isArray(slot.keywords) ? slot.keywords.join(', ') : (slot.keywords || '');
+        return `
+          <tr class="bg-white hover:bg-slate-50/70">
+            <td class="py-1.5 px-2.5 font-mono text-[11px] font-bold text-slate-500">${col1}:${col2}</td>
+            <td class="py-1.5 px-2">
+              <input type="text" value="${escapeHtml(slot.component || '')}"
+                oninput="editingSlotsDraft[${idx}].component = this.value.toUpperCase()"
+                class="w-full px-2 py-1 text-xs font-bold uppercase rounded-md border border-slate-300 focus:border-indigo-500 outline-none" />
+            </td>
+            <td class="py-1.5 px-2">
+              <input type="text" value="${escapeHtml(kwText)}"
+                oninput="editingSlotsDraft[${idx}].keywords = this.value.split(',').map(s => s.trim().toUpperCase()).filter(Boolean)"
+                class="w-full px-2 py-1 text-xs font-mono uppercase rounded-md border border-slate-300 focus:border-indigo-500 outline-none" />
+            </td>
+            <td class="py-1.5 px-2">
+              <input type="text" value="${escapeHtml(slot.defaultProcess || '')}"
+                oninput="editingSlotsDraft[${idx}].defaultProcess = this.value.toUpperCase()"
+                class="w-full px-2 py-1 text-xs font-bold uppercase rounded-md border border-slate-300 focus:border-indigo-500 outline-none" />
+            </td>
+            <td class="py-1.5 px-2">
+              <div class="flex items-center border border-slate-300 rounded-md overflow-hidden bg-white focus-within:border-indigo-500">
+                <input type="text" id="profileSlotSupplier_${idx}" value="${escapeHtml(slot.defaultSupplier || '')}"
+                  oninput="editingSlotsDraft[${idx}].defaultSupplier = this.value.toUpperCase()"
+                  class="w-full min-w-0 px-2 py-1 text-xs font-bold uppercase outline-none" />
+                <button type="button"
+                  onclick="openSupplierDropdown(event, document.getElementById('profileSlotSupplier_${idx}'), function(val){ editingSlotsDraft[${idx}].defaultSupplier = val; })"
+                  class="px-1.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 border-l border-slate-300 cursor-pointer shrink-0"
+                  title="Pick Supplier">▾</button>
+              </div>
+            </td>
+            <td class="py-1.5 px-2 text-center">
+              <button type="button" onclick="removeSlotFromEditingProfile(${idx})"
+                ${editingSlotsDraft.length <= 1 ? 'disabled' : ''}
+                class="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-30 cursor-pointer"
+                title="Remove component column">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+      refreshIcons();
+    }
+
+    function addSlotToEditingProfile() {
+      editingSlotsDraft.push({
+        component: `COMPONENT ${editingSlotsDraft.length + 1}`,
+        keywords: ['CUSTOM COMPONENT'],
+        defaultProcess: 'EMBROIDERY',
+        defaultSupplier: 'CBMJ'
+      });
+      renderProfileSlotsTable();
+    }
+
+    function removeSlotFromEditingProfile(idx) {
+      if (editingSlotsDraft.length <= 1) return;
+      editingSlotsDraft.splice(idx, 1);
+      renderProfileSlotsTable();
+    }
+
+    function createNewModelProfile() {
+      const id = 'model_custom_' + Date.now();
+      const newProfile = {
+        id,
+        name: 'NEW MODEL',
+        prefixes: ['NEW'],
+        sheetTab: 'NEW MODEL',
+        isBuiltIn: false,
+        slots: [
+          { component: 'BACKTAB', keywords: ['BACK TAB', 'HEEL TAB'], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' },
+          { component: 'TONGUE LOGO/BADGE', keywords: ['TONGUE BADGE', 'TONGUE LOGO'], defaultProcess: 'SCREEN PRINT', defaultSupplier: 'INHOUSE' },
+          { component: 'THROATSTAY', keywords: ['THROAT STAY', 'EYESTAY'], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' },
+          { component: 'N LOGO MEDIAL', keywords: ['MEDIAL N', "MED'N"], defaultProcess: 'EMBROIDERY', defaultSupplier: 'CBMJ' },
+          { component: 'N LOGO LATERAL', keywords: ['LATERAL N', "LAT'N"], defaultProcess: 'SCREEN PRINT', defaultSupplier: 'INHOUSE' }
+        ],
+        examples: []
+      };
+      appState.modelProfiles.push(newProfile);
+      saveModelProfilesToStorage(appState.modelProfiles);
+      editingModelProfileId = id;
+      populateModelProfileModal();
+      syncModelProfileSelectors();
+      showToast('Created new model profile — customize and click Save & Activate.', 'info');
+    }
+
+    function deleteEditingModelProfile() {
+      if (appState.modelProfiles.length <= 1) {
+        showToast('At least one model profile must remain.', 'warning');
+        return;
+      }
+      const idx = appState.modelProfiles.findIndex(m => m.id === editingModelProfileId);
+      if (idx === -1) return;
+      const removed = appState.modelProfiles[idx];
+      appState.modelProfiles.splice(idx, 1);
+      if (appState.activeModelId === removed.id) {
+        appState.activeModelId = appState.modelProfiles[0].id;
+      }
+      editingModelProfileId = appState.modelProfiles[0].id;
+      saveModelProfilesToStorage(appState.modelProfiles);
+      populateModelProfileModal();
+      syncModelProfileSelectors();
+      showToast(`Deleted model profile: ${removed.name}`, 'info');
+    }
+
+    function saveEditingModelProfile() {
+      const profile = appState.modelProfiles.find(m => m.id === editingModelProfileId);
+      if (!profile) return;
+
+      const name = document.getElementById('profileNameInput').value.trim().toUpperCase() || 'UNNAMED';
+      const prefixes = document.getElementById('profilePrefixesInput').value
+        .split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+      const sheetTab = document.getElementById('profileSheetTabInput').value.trim().toUpperCase() || name;
+
+      profile.name = name;
+      profile.prefixes = prefixes.length ? prefixes : [name];
+      profile.sheetTab = sheetTab;
+      profile.slots = editingSlotsDraft.map(s => ({
+        component: String(s.component || 'COMPONENT').trim().toUpperCase(),
+        keywords: Array.isArray(s.keywords) ? s.keywords : String(s.keywords || '').split(',').map(k => k.trim().toUpperCase()).filter(Boolean),
+        defaultProcess: String(s.defaultProcess || '').trim().toUpperCase(),
+        defaultSupplier: String(s.defaultSupplier || 'CBMJ').trim().toUpperCase()
+      }));
+
+      appState.activeModelId = profile.id;
+      document.getElementById('sheetNameInput').value = profile.sheetTab;
+      document.getElementById('fileNameInput').value = `SUBCONT_${profile.sheetTab.replace(/\s+/g, '_')}.xlsx`;
+
+      saveModelProfilesToStorage(appState.modelProfiles);
+      syncModelProfileSelectors();
+      closeModelProfileModal();
+      showToast(`Saved & activated Model Profile: ${profile.name} (${profile.slots.length} columns)`, 'success');
+    }
+
+    function clearProfileExamples() {
+      const profile = appState.modelProfiles.find(m => m.id === editingModelProfileId);
+      if (!profile) return;
+      profile.examples = [];
+      saveModelProfilesToStorage(appState.modelProfiles);
+      document.getElementById('profileExampleCount').textContent = '0';
+      syncModelProfileSelectors();
+      showToast(`Cleared saved templates for ${profile.name}`, 'info');
+    }
+
+    function resetDefaultModelProfiles() {
+      appState.modelProfiles = JSON.parse(JSON.stringify(DEFAULT_MODEL_PROFILES));
+      appState.activeModelId = appState.modelProfiles[0].id;
+      editingModelProfileId = appState.activeModelId;
+      saveModelProfilesToStorage(appState.modelProfiles);
+      populateModelProfileModal();
+      syncModelProfileSelectors();
+      showToast('Restored default shoe model profiles (9060, 204L, 1906R, 2002R).', 'success');
+    }
+
+    function exportModelProfilesJson() {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        suppliers: appState.suppliers,
+        modelProfiles: appState.modelProfiles
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Parkland_Subcont_Model_Profiles.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Exported Model Profiles & Suppliers (.json)', 'success');
+    }
+
+    function importModelProfilesJson(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          const importedProfiles = Array.isArray(parsed) ? parsed : parsed.modelProfiles;
+          if (!Array.isArray(importedProfiles) || !importedProfiles.length) {
+            throw new Error('Invalid JSON structure');
+          }
+          appState.modelProfiles = importedProfiles;
+          if (Array.isArray(parsed.suppliers)) {
+            appState.suppliers = Array.from(new Set([...DEFAULT_SUPPLIERS, ...parsed.suppliers]));
+            saveSuppliersToStorage(appState.suppliers);
+          }
+          appState.activeModelId = appState.modelProfiles[0].id;
+          editingModelProfileId = appState.activeModelId;
+          saveModelProfilesToStorage(appState.modelProfiles);
+          populateModelProfileModal();
+          syncModelProfileSelectors();
+          showToast(`Imported ${importedProfiles.length} model profile(s)!`, 'success');
+        } catch (err) {
+          showToast('Failed to import JSON: ' + err.message, 'error');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    // =========================================================================
+    // 3. CUSTOM SUPPLIER POPOVER DROPDOWN & SUPPLIER MANAGER MODAL
+    // =========================================================================
+    let activeSupplierCallback = null;
+    let activeSupplierInputEl = null;
+
+    function openSupplierDropdown(event, inputEl, onSelect) {
+      event.stopPropagation();
+      const menu = document.getElementById('supplierDropdownMenu');
+      if (!menu || !inputEl) return;
+
+      activeSupplierInputEl = inputEl;
+      activeSupplierCallback = onSelect;
+
+      const currentVal = (inputEl.value || '').trim().toUpperCase();
+      const itemsHtml = appState.suppliers.map(sup => {
+        const isSelected = sup === currentVal;
+        return `
+          <button type="button"
+            onclick="selectSupplierFromDropdown('${escapeHtml(sup).replace(/'/g, "\\'")}')"
+            class="w-full text-left px-3 py-1.5 flex items-center justify-between hover:bg-indigo-50 text-slate-800 font-bold uppercase cursor-pointer ${isSelected ? 'bg-indigo-50 text-indigo-700' : ''}">
+            <span>${escapeHtml(sup)}</span>
+            ${isSelected ? '<span class="text-indigo-600 text-[10px]">✓</span>' : ''}
+          </button>
+        `;
+      }).join('');
+
+      menu.innerHTML = `
+        <div class="max-h-48 overflow-y-auto">${itemsHtml}</div>
+        <div class="border-t border-slate-100 mt-1 pt-1">
+          <button type="button" onclick="closeSupplierDropdown(); openSupplierModal();"
+            class="w-full text-left px-3 py-1.5 text-indigo-600 hover:bg-indigo-50 font-semibold flex items-center gap-1.5 cursor-pointer">
+            <span>+ Manage / Add Supplier...</span>
+          </button>
+        </div>
+      `;
+
+      const rect = inputEl.getBoundingClientRect();
+      menu.classList.remove('hidden');
+      const menuHeight = menu.offsetHeight || 160;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const top = spaceBelow < menuHeight + 12 ? Math.max(8, rect.top - menuHeight - 4) : rect.bottom + 4;
+      const left = Math.min(window.innerWidth - 188, Math.max(8, rect.left));
+      menu.style.top = `${top}px`;
+      menu.style.left = `${left}px`;
+    }
+
+    function selectSupplierFromDropdown(supplierName) {
+      if (activeSupplierInputEl) {
+        activeSupplierInputEl.value = supplierName;
+      }
+      if (typeof activeSupplierCallback === 'function') {
+        activeSupplierCallback(supplierName);
+      }
+      closeSupplierDropdown();
+    }
+
+    function closeSupplierDropdown() {
+      const menu = document.getElementById('supplierDropdownMenu');
+      if (menu) menu.classList.add('hidden');
+      activeSupplierCallback = null;
+      activeSupplierInputEl = null;
+    }
+
+    document.addEventListener('click', (e) => {
+      const menu = document.getElementById('supplierDropdownMenu');
+      if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target)) {
+        closeSupplierDropdown();
+      }
+    });
+
+    function openSupplierModal() {
+      renderSupplierListModal();
+      document.getElementById('supplierModal').classList.remove('hidden');
+      refreshIcons();
+    }
+
+    function closeSupplierModal() {
+      document.getElementById('supplierModal').classList.add('hidden');
+    }
+
+    function renderSupplierListModal() {
+      const container = document.getElementById('supplierListContainer');
+      if (!container) return;
+      container.innerHTML = appState.suppliers.map(sup => {
+        const isDefault = DEFAULT_SUPPLIERS.includes(sup);
+        return `
+          <div class="px-3 py-2 flex items-center justify-between text-xs">
+            <span class="font-bold text-slate-800 uppercase">${escapeHtml(sup)}</span>
+            ${isDefault
+              ? '<span class="text-[10px] text-slate-400 font-semibold">Built-in</span>'
+              : `<button type="button" onclick="removeCustomSupplier('${escapeHtml(sup).replace(/'/g, "\\'")}')" class="text-red-500 hover:text-red-700 font-semibold cursor-pointer">Remove</button>`
+            }
+          </div>
+        `;
+      }).join('');
+    }
+
+    function removeCustomSupplier(name) {
+      appState.suppliers = appState.suppliers.filter(s => s !== name);
+      saveSuppliersToStorage(appState.suppliers);
+      renderSupplierListModal();
+      showToast(`Removed supplier: ${name}`, 'info');
+    }
+
+    document.getElementById('addSupplierForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('newSupplierInput');
+      const val = input.value.trim().toUpperCase();
+      if (!val) return;
+      if (!appState.suppliers.includes(val)) {
+        appState.suppliers.push(val);
+        saveSuppliersToStorage(appState.suppliers);
+        showToast(`Added supplier: ${val}`, 'success');
+      }
+      input.value = '';
+      renderSupplierListModal();
+    });
+
+    // =========================================================================
+    // 4. PROGRESS CONSOLE & STATUS HELPERS
+    // =========================================================================
+    function setExtractionProgress(percent, label, state = 'loading') {
+      const consoleEl = document.getElementById('uploadConsole');
+      const labelEl = document.getElementById('progressStatusLabel');
+      const pctEl = document.getElementById('progressPercentText');
+      const fillEl = document.getElementById('progressBarFill');
+      const badgeEl = document.getElementById('progressStateBadge');
+      const spinnerEl = document.getElementById('progressSpinner');
+
+      consoleEl.classList.remove('hidden');
+      const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+      labelEl.textContent = label;
+      pctEl.textContent = `${clamped}%`;
+      fillEl.style.width = `${clamped}%`;
+
+      if (state === 'done') {
+        spinnerEl.classList.add('hidden');
+        pctEl.className = 'mono font-extrabold text-emerald-400';
+        badgeEl.textContent = 'DONE';
+        badgeEl.className = 'px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+      } else if (state === 'error' || state === 'stopped') {
+        spinnerEl.classList.add('hidden');
+        pctEl.className = 'mono font-extrabold text-amber-400';
+        badgeEl.textContent = state === 'error' ? 'ERROR' : 'CHECK';
+        badgeEl.className = 'px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-red-500/20 text-red-300 border border-red-500/30';
+      } else {
+        spinnerEl.classList.remove('hidden');
+        pctEl.className = 'mono font-extrabold text-amber-400';
+        badgeEl.textContent = 'PARSING';
+        badgeEl.className = 'px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/30';
+      }
+    }
+
+    function setUploadBanner(text, tone = 'info', showRetry = false) {
+      const banner = document.getElementById('uploadStatusBanner');
+      const textEl = document.getElementById('uploadStatusText');
+      const retryBtn = document.getElementById('retryLastPdfBtn');
+      const classes = {
+        info: 'bg-slate-100 text-slate-700 border-slate-200',
+        success: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+        warning: 'bg-amber-50 text-amber-800 border-amber-200',
+        error: 'bg-red-50 text-red-800 border-red-200'
+      };
+      banner.className = `px-3 py-2 rounded-lg text-xs font-medium border flex items-center justify-between gap-2 ${classes[tone] || classes.info}`;
+      textEl.textContent = text;
+      retryBtn.classList.toggle('hidden', !showRetry);
+    }
+
+    function renderUploadedFileChips() {
+      const bar = document.getElementById('uploadedFilesBar');
+      if (!bar) return;
+      bar.innerHTML = appState.uploadedFiles.map(name => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+          <i data-lucide="file-check-2" class="w-3.5 h-3.5 text-emerald-600"></i>
+          <span>${escapeHtml(name)}</span>
+        </span>
+      `).join('');
+      refreshIcons();
+    }
+
+    // =========================================================================
+    // 5. 100% OFFLINE SPATIAL PDF EXTRACTION ENGINE
+    // =========================================================================
+    function detectBestModelProfile(fileName, fullText) {
+      const combined = `${fileName || ''} ${fullText || ''}`.toUpperCase();
+      for (const profile of appState.modelProfiles) {
+        for (const pref of (profile.prefixes || [])) {
+          if (pref && combined.includes(pref.toUpperCase())) {
+            return profile;
+          }
+        }
+      }
+      return getActiveModelProfile();
+    }
+
+    function detectArticleCode(fileName, fullText) {
+      const textUpper = (fullText || '').toUpperCase();
+      const fileUpper = (fileName || '').toUpperCase().replace(/\.PDF$/i, '');
+
+      // Common New Balance article patterns: G9060AGA, U9060BLK, U204LAA, M1906RA, P9060..., I9060...
+      const nbRegex = /\b([GUPIMW][0-9]{3,4}[A-Z0-9]{1,5}|[0-9]{3,4}[A-Z][A-Z0-9]{1,4})\b/g;
+      const fromFile = fileUpper.match(nbRegex);
+      if (fromFile && fromFile[0]) return fromFile[0];
+
+      // Look for explicit "STYLE" / "ARTICLE" / "MODEL" labels in text
+      const labelMatch = textUpper.match(/(?:STYLE|ARTICLE|SKU|COLORWAY)\s*[:#-]?\s*([A-Z0-9-]{5,14})/);
+      if (labelMatch && labelMatch[1]) return labelMatch[1];
+
+      const fromText = textUpper.match(nbRegex);
+      if (fromText && fromText[0]) return fromText[0];
+
+      return fileUpper.slice(0, 14) || 'ARTICLE-01';
+    }
+
+    function detectSizeRange(fileName, fullText) {
+      const combined = `${fileName || ''} ${fullText || ''}`.toUpperCase();
+      if (/\bGRADE\s*SCHOOL\b|\bGS\b|\bG[0-9]{3,4}/.test(combined)) return 'GRADE SCHOOL (3.5-7)';
+      if (/\bPRE\s*SCHOOL\b|\bPS\b|\bP[0-9]{3,4}/.test(combined)) return 'PRE SCHOOL (10.5-3)';
+      if (/\bINFANT\b|\bTODDLER\b|\bI[0-9]{3,4}/.test(combined)) return 'INFANT (2-10)';
+      if (/\bADULT\b|\bUNISEX\b|\bMEN'?S\b|\bU[0-9]{3,4}/.test(combined)) return 'ADULT (4-13)';
+      const sizeMatch = combined.match(/SIZE\s*[:#-]?\s*([0-9.Y\s-]{2,12})/);
+      if (sizeMatch && sizeMatch[1]) return sizeMatch[1].trim();
+      return 'SAMPLE SIZE';
+    }
+
+    function detectStageSeason(fileName, fullText) {
+      const combined = `${fileName || ''} ${fullText || ''}`.toUpperCase();
+      const stageMatch = combined.match(/\b(CFM|SMS|PROTO|PROTOTYPE|EXT|PRODUCTION|PROD|BUY\s*READY)\b/);
+      const seasonMatch = combined.match(/\b(S[1-4]-?\d{2}|F[1-4]-?\d{2}|SP\d{2}|SU\d{2}|FA\d{2}|HO\d{2}|SS\d{2}|FW\d{2})\b/);
+      if (stageMatch && seasonMatch) return `${stageMatch[1]} ${seasonMatch[1]}`;
+      if (seasonMatch) return `CFM ${seasonMatch[1]}`;
+      if (stageMatch) return stageMatch[1];
+      return 'CFM S2-27';
+    }
+
+    function detectProcessFromLine(lineUpper, defaultProcess) {
+      if (/ROKOK/.test(lineUpper)) return 'SCREEN PRINT ROKOK';
+      if (/SCREEN\s*PRINT|SILK\s*SCREEN|S\/P\b/.test(lineUpper)) return 'SCREEN PRINT';
+      if (/EMBROID|EMB\b|STITCH\s*LOGO/.test(lineUpper)) return 'EMBROIDERY';
+      if (/HIGH\s*FREQ|HF\s*WELD|\bHF\b/.test(lineUpper)) return 'HIGH FREQUENCY';
+      if (/DEBOSS|EMBOSS/.test(lineUpper)) return 'DEBOSS / EMBOSS';
+      if (/HEAT\s*TRANSFER|NO\s*SEW/.test(lineUpper)) return 'HEAT TRANSFER';
+      if (/SUBLIMATION/.test(lineUpper)) return 'SUBLIMATION';
+      return defaultProcess || 'EMBROIDERY';
+    }
+
+    function extractSpatialLines(textContent) {
+      const items = (textContent?.items || []).filter(it => it.str && it.str.trim());
+      if (!items.length) return [];
+
+      // Group text items by Y coordinate (tolerance 4px)
+      const rows = [];
+      for (const item of items) {
+        const x = item.transform?.[4] ?? 0;
+        const y = item.transform?.[5] ?? 0;
+        let row = rows.find(r => Math.abs(r.y - y) <= 4.5);
+        if (!row) {
+          row = { y, items: [] };
+          rows.push(row);
+        }
+        row.items.push({ x, text: item.str.trim() });
+      }
+
+      // Sort top-to-bottom (higher Y first in PDF coordinate space) and left-to-right
+      rows.sort((a, b) => b.y - a.y);
+      return rows.map(r => {
+        r.items.sort((a, b) => a.x - b.x);
+        return r.items.map(i => i.text).join(' ').replace(/\s+/g, ' ').trim();
+      });
+    }
+
+    function parseBomRowDetails(line, matchedKeyword) {
+      const upper = line.toUpperCase();
+      let remainder = upper;
+      const idx = upper.indexOf(matchedKeyword.toUpperCase());
+      if (idx !== -1) {
+        remainder = upper.slice(idx + matchedKeyword.length).replace(/^[\s:|-]+/, '').trim();
+      }
+      if (!remainder) return { material: '', color: '' };
+
+      // Heuristic split between material specification and color name/code
+      const colorCodeMatch = remainder.match(/\b([A-Z]{2,}\s+[A-Z0-9]{2,5}|BLACK|WHITE|GREY|GRAY|NAVY|RED|BLUE|GREEN|CREAM|BEIGE|SILVER|GOLD|PINK|PURPLE|BROWN|TAN|OLIVE|YELLOW|ORANGE)\b.*$/);
+      if (colorCodeMatch && colorCodeMatch.index > 3) {
+        return {
+          material: remainder.slice(0, colorCodeMatch.index).trim(),
+          color: remainder.slice(colorCodeMatch.index).trim()
+        };
+      }
+      return { material: remainder, color: '' };
+    }
+
+    function buildArticleFromOfflineParse(fileName, allLines, profile) {
+      const fullText = allLines.join('\n');
+      const articleCode = detectArticleCode(fileName, fullText);
+      const sizeText = detectSizeRange(fileName, fullText);
+      const stageSeason = detectStageSeason(fileName, fullText);
+      const latestExample = (profile.examples && profile.examples.length)
+        ? profile.examples[profile.examples.length - 1]
+        : null;
+
+      const cards = (profile.slots || []).map((slot, slotIdx) => {
+        const keywords = Array.isArray(slot.keywords) ? slot.keywords : [];
+        let matchedLine = '';
+        let matchedKw = '';
+
+        for (const kw of keywords) {
+          if (!kw) continue;
+          const found = allLines.find(line => line.toUpperCase().includes(kw.toUpperCase()));
+          if (found) {
+            matchedLine = found;
+            matchedKw = kw;
+            break;
+          }
+        }
+
+        const parsed = matchedLine ? parseBomRowDetails(matchedLine, matchedKw) : { material: '', color: '' };
+        const fallbackCard = latestExample?.cards?.[slotIdx];
+
+        const process = matchedLine
+          ? detectProcessFromLine(matchedLine.toUpperCase(), slot.defaultProcess)
+          : (fallbackCard?.process || slot.defaultProcess || 'EMBROIDERY');
+
+        const supplier = fallbackCard?.supplier || slot.defaultSupplier || (process.includes('SCREEN') ? 'INHOUSE' : 'CBMJ');
+
+        return {
+          article: articleCode,
+          size: sizeText,
+          stageSeason: stageSeason,
+          component: slot.component || `COMPONENT ${slotIdx + 1}`,
+          material: parsed.material || fallbackCard?.material || '',
+          color: parsed.color || fallbackCard?.color || '',
+          process,
+          qty: fallbackCard?.qty || '1 PRS',
+          supplier,
+          artwork: null
+        };
+      });
+
+      return {
+        id: 'art_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        sourceFile: fileName,
+        modelName: profile.name,
+        cards
+      };
+    }
+
+    async function handlePdfFiles(fileList) {
+      const files = Array.from(fileList || []).filter(f =>
+        (f.type && f.type.toLowerCase().includes('pdf')) || /\.pdf$/i.test(f.name || '')
+      );
+      if (!files.length) {
+        showToast('Please select or drop valid .pdf techpack files.', 'warning');
+        return;
+      }
+
+      if (!window.pdfjsLib) {
+        showToast('PDF.js library did not load. Please check your connection or use an Offline Bundle.', 'error');
+        return;
+      }
+
+      appState.lastRawFiles = files;
+      let extractedCount = 0;
+
+      for (let fIdx = 0; fIdx < files.length; fIdx++) {
+        const file = files[fIdx];
+        const basePct = Math.round((fIdx / files.length) * 100);
+        setExtractionProgress(Math.max(5, basePct), `Reading ${file.name} (${fIdx + 1}/${files.length})...`, 'loading');
+        setUploadBanner(`Extracting text & rendering preview pages for ${file.name} locally...`, 'info', false);
+
+        try {
+          const arrayBuffer = await file.arrayBuffer();
+          const loadingTask = pdfjsLib.getDocument({
+            data: new Uint8Array(arrayBuffer),
+            useWorkerFetch: false,
+            isEvalSupported: false
+          });
+          const pdf = await loadingTask.promise;
+
+          const allLines = [];
+          const totalPages = pdf.numPages;
+
+          for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+            const pagePct = basePct + Math.round(((pageNum / totalPages) * 0.85) * (100 / files.length));
+            setExtractionProgress(pagePct, `${file.name} — Scanning page ${pageNum}/${totalPages}...`, 'loading');
+
+            const page = await pdf.getPage(pageNum);
+            const textContent = await page.getTextContent();
+            const lines = extractSpatialLines(textContent);
+            allLines.push(...lines);
+
+            // Render up to first 6 pages per PDF for the Cropper & Reference Gallery
+            if (pageNum <= 6) {
+              const viewport = page.getViewport({ scale: 1.5 });
+              const canvas = document.createElement('canvas');
+              const ctx = canvas.getContext('2d');
+              canvas.width = viewport.width;
+              canvas.height = viewport.height;
+              await page.render({ canvasContext: ctx, viewport }).promise;
+              appState.renderedPages.push({
+                id: `pg_${Date.now()}_${fIdx}_${pageNum}`,
+                fileName: file.name,
+                pageNum,
+                dataUrl: canvas.toDataURL('image/png')
+              });
+            }
+          }
+
+          const matchedProfile = detectBestModelProfile(file.name, allLines.join(' '));
+          if (matchedProfile && matchedProfile.id !== appState.activeModelId) {
+            appState.activeModelId = matchedProfile.id;
+            document.getElementById('sheetNameInput').value = matchedProfile.sheetTab || matchedProfile.name;
+            document.getElementById('fileNameInput').value = `SUBCONT_${(matchedProfile.sheetTab || matchedProfile.name).replace(/\s+/g, '_')}.xlsx`;
+            syncModelProfileSelectors();
+          }
+
+          const articleBlock = buildArticleFromOfflineParse(file.name, allLines, matchedProfile);
+          appState.articles.push(articleBlock);
+          if (!appState.uploadedFiles.includes(file.name)) {
+            appState.uploadedFiles.push(file.name);
+          }
+          extractedCount++;
+        } catch (err) {
+          console.error('PDF parse error:', err);
+          showToast(`Error reading ${file.name}: ${err.message}`, 'error');
+        }
+      }
+
+      renderUploadedFileChips();
+      renderSheet();
+      renderPdfReferencePages();
+
+      if (extractedCount > 0) {
+        setExtractionProgress(100, `Extracted ${extractedCount} PDF techpack(s) locally`, 'done');
+        setUploadBanner(`Successfully extracted ${extractedCount} article block(s) using 100% offline parser. Click any cell to edit or paste artwork (Ctrl+V).`, 'success', true);
+        showToast(`Extracted ${extractedCount} PDF techpack(s)!`, 'success');
+      } else {
+        setExtractionProgress(100, `Finished reading PDF(s) — 0 article blocks extracted.`, 'stopped');
+        setUploadBanner(`PDF read complete, but 0 article blocks were extracted. Check your Model Rules or click "Add Blank Article".`, 'warning', true);
+      }
+    }
+
+    // File Input Listener (Clean & Reliable)
+    const pdfFileInput = document.getElementById('pdfFileInput');
+    pdfFileInput.addEventListener('change', (e) => {
+      const files = e.target.files;
+      if (files && files.length > 0) {
+        handlePdfFiles(files);
+      }
+      // Reset so the user can re-select the exact same file if desired
+      e.target.value = '';
+    });
+
+    document.getElementById('retryLastPdfBtn').addEventListener('click', () => {
+      if (appState.lastRawFiles && appState.lastRawFiles.length) {
+        handlePdfFiles(appState.lastRawFiles);
+      } else {
+        showToast('No previous PDF in memory to re-run.', 'warning');
+      }
+    });
+
+    // =========================================================================
+    // 6. UNIFIED GLOBAL & DROPZONE PDF DRAG-AND-DROP HANDLER (CAPTURE PHASE)
+    // =========================================================================
+    (function initGlobalPdfDragAndDrop() {
+      let dragDepth = 0;
+      let lastDropTime = 0;
+
+      const overlay = document.createElement('div');
+      overlay.id = 'globalPdfDropOverlay';
+      overlay.className = 'hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-6 pointer-events-none no-print';
+      overlay.innerHTML = `
+        <div class="bg-white rounded-2xl border-4 border-dashed border-red-500 shadow-2xl px-10 py-8 text-center max-w-md">
+          <div class="w-14 h-14 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto mb-3 border border-red-200">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+          </div>
+          <p class="text-base font-extrabold text-slate-900">Drop PDF Techpack(s) Here</p>
+          <p class="text-xs text-slate-500 mt-1">Release to extract immediately (100% Free &amp; Offline)</p>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+
+      function isArtworkBoxTarget(target) {
+        return !!(target && target.closest && target.closest('.artwork-paste-box'));
+      }
+
+      function hasDraggedFiles(e) {
+        const dt = e.dataTransfer;
+        if (!dt) return false;
+        if (dt.types && Array.from(dt.types).includes('Files')) return true;
+        if (dt.items && Array.from(dt.items).some(item => item.kind === 'file')) return true;
+        return !!(dt.files && dt.files.length > 0);
+      }
+
+      function setDragActiveVisual(active) {
+        const dz = document.getElementById('dropZone');
+        if (active) {
+          overlay.classList.remove('hidden');
+          if (dz) dz.classList.add('border-red-500', 'bg-red-50/70', 'ring-4', 'ring-red-500/20');
+        } else {
+          overlay.classList.add('hidden');
+          if (dz) dz.classList.remove('border-red-500', 'bg-red-50/70', 'ring-4', 'ring-red-500/20');
+        }
+      }
+
+      function extractDroppedFiles(dataTransfer) {
+        const collected = [];
+        if (dataTransfer && dataTransfer.files && dataTransfer.files.length > 0) {
+          for (let i = 0; i < dataTransfer.files.length; i++) {
+            if (dataTransfer.files[i]) collected.push(dataTransfer.files[i]);
+          }
+        } else if (dataTransfer && dataTransfer.items && dataTransfer.items.length > 0) {
+          for (let i = 0; i < dataTransfer.items.length; i++) {
+            const item = dataTransfer.items[i];
+            if (item.kind === 'file') {
+              const f = item.getAsFile();
+              if (f) collected.push(f);
+            }
+          }
+        }
+        return collected;
+      }
+
+      window.addEventListener('dragenter', (e) => {
+        if (!hasDraggedFiles(e) || isArtworkBoxTarget(e.target)) return;
+        e.preventDefault();
+        dragDepth++;
+        setDragActiveVisual(true);
+      }, true);
+
+      window.addEventListener('dragover', (e) => {
+        if (!hasDraggedFiles(e) || isArtworkBoxTarget(e.target)) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        setDragActiveVisual(true);
+      }, true);
+
+      window.addEventListener('dragleave', (e) => {
+        if (isArtworkBoxTarget(e.target)) return;
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) setDragActiveVisual(false);
+      }, true);
+
+      window.addEventListener('drop', (e) => {
+        dragDepth = 0;
+        setDragActiveVisual(false);
+        if (isArtworkBoxTarget(e.target)) return;
+        if (!hasDraggedFiles(e)) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        const now = Date.now();
+        if (now - lastDropTime < 350) return;
+        lastDropTime = now;
+
+        const allFiles = extractDroppedFiles(e.dataTransfer);
+        if (!allFiles.length) return;
+
+        const pdfFiles = allFiles.filter(f =>
+          (f.type && f.type.toLowerCase().includes('pdf')) || /\.pdf$/i.test(f.name || '')
+        );
+
+        if (!pdfFiles.length) {
+          showToast('Please drop PDF techpack files (.pdf). To add artwork images, drop directly onto a Row 11 Artwork Box.', 'warning');
+          return;
+        }
+
+        handlePdfFiles(pdfFiles);
+      }, true);
+    })();
+
+    // =========================================================================
+    // 7. LIVE SHEET RENDERER, INLINE EDITING & BATCH REORDER
+    // =========================================================================
+    function updateSummaryStats() {
+      const statsEl = document.getElementById('summaryStats');
+      const totalBlocks = appState.articles.length;
+      const totalCards = appState.articles.reduce((sum, a) => sum + (a.cards?.length || 0), 0);
+      const totalPages = Math.max(0, Math.ceil(totalBlocks / 4));
+      statsEl.textContent = `${totalBlocks} Article Block(s) · ${totalCards} Component Card(s)${totalPages ? ` · ${totalPages} A4 Page(s)` : ''}`;
+    }
+
+    function updateCardField(artIdx, cardIdx, field, value) {
+      const art = appState.articles[artIdx];
+      if (!art || !art.cards[cardIdx]) return;
+      art.cards[cardIdx][field] = value;
+    }
+
+    function moveArticleBlock(artIdx, direction) {
+      const targetIdx = artIdx + direction;
+      if (targetIdx < 0 || targetIdx >= appState.articles.length) return;
+      const temp = appState.articles[artIdx];
+      appState.articles[artIdx] = appState.articles[targetIdx];
+      appState.articles[targetIdx] = temp;
+      renderSheet();
+    }
+
+    function addComponentToArticle(artIdx) {
+      const art = appState.articles[artIdx];
+      if (!art) return;
+      const refCard = art.cards[0] || { article: 'ARTICLE', size: 'SAMPLE', stageSeason: 'CFM S2-27' };
+      art.cards.push({
+        article: refCard.article || '',
+        size: refCard.size || '',
+        stageSeason: refCard.stageSeason || '',
+        component: `COMPONENT ${art.cards.length + 1}`,
+        material: '',
+        color: '',
+        process: 'EMBROIDERY',
+        qty: '1 PRS',
+        supplier: 'CBMJ',
+        artwork: null
+      });
+      renderSheet();
+      showToast(`Added component column (${art.cards.length} columns total)`, 'info');
+    }
+
+    function removeComponentFromArticle(artIdx, cardIdx) {
+      const art = appState.articles[artIdx];
+      if (!art || art.cards.length <= 1) {
+        showToast('At least 1 component column must remain in the block.', 'warning');
+        return;
+      }
+      art.cards.splice(cardIdx, 1);
+      renderSheet();
+    }
+
+    function duplicateArticleBlock(artIdx) {
+      const art = appState.articles[artIdx];
+      if (!art) return;
+      const copy = JSON.parse(JSON.stringify(art));
+      copy.id = 'art_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      appState.articles.splice(artIdx + 1, 0, copy);
+      renderSheet();
+      showToast('Duplicated article block.', 'info');
+    }
+
+    function deleteArticleBlock(artIdx) {
+      appState.articles.splice(artIdx, 1);
+      renderSheet();
+      showToast('Removed article block.', 'info');
+    }
+
+    function saveBlockAsModelRule(artIdx) {
+      const art = appState.articles[artIdx];
+      const profile = getActiveModelProfile();
+      if (!art || !profile) return;
+
+      profile.examples = profile.examples || [];
+      profile.examples.push({
+        savedAt: new Date().toISOString(),
+        cards: art.cards.map(c => ({
+          component: c.component,
+          material: c.material,
+          color: c.color,
+          process: c.process,
+          qty: c.qty,
+          supplier: c.supplier
+        }))
+      });
+      saveModelProfilesToStorage(appState.modelProfiles);
+      syncModelProfileSelectors();
+      showToast(`Saved block as reusable template in "${profile.name}" profile!`, 'success');
+    }
+
+    function handleArtworkPaste(e, artIdx, cardIdx) {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          e.preventDefault();
+          const blob = item.getAsFile();
+          const reader = new FileReader();
+          reader.onload = () => {
+            appState.articles[artIdx].cards[cardIdx].artwork = reader.result;
+            renderSheet();
+            showToast('Pasted artwork image into Row 11!', 'success');
+          };
+          reader.readAsDataURL(blob);
+          return;
+        }
+      }
+    }
+
+    function handleArtworkDrop(e, artIdx, cardIdx) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.classList.remove('drag-active');
+      const file = e.dataTransfer?.files?.[0];
+      if (!file || !file.type.startsWith('image/')) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        appState.articles[artIdx].cards[cardIdx].artwork = reader.result;
+        renderSheet();
+        showToast('Dropped artwork image into Row 11!', 'success');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function triggerArtworkFileUpload(artIdx, cardIdx) {
+      const inp = document.createElement('input');
+      inp.type = 'file';
+      inp.accept = 'image/*';
+      inp.onchange = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          appState.articles[artIdx].cards[cardIdx].artwork = reader.result;
+          renderSheet();
+          showToast('Uploaded artwork image!', 'success');
+        };
+        reader.readAsDataURL(file);
+      };
+      inp.click();
+    }
+
+    function clearCardArtwork(e, artIdx, cardIdx) {
+      e.stopPropagation();
+      appState.articles[artIdx].cards[cardIdx].artwork = null;
+      renderSheet();
+    }
+
+    function renderSheet() {
+      const emptyEl = document.getElementById('emptyState');
+      const container = document.getElementById('sheetContainer');
+      const teamName = (document.getElementById('teamNameInput').value || 'WATI TEAM').toUpperCase();
+
+      updateSummaryStats();
+
+      if (!appState.articles.length) {
+        emptyEl.classList.remove('hidden');
+        container.classList.add('hidden');
+        container.innerHTML = '';
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      container.classList.remove('hidden');
+
+      let html = '';
+
+      appState.articles.forEach((art, artIdx) => {
+        // Insert A4 Page Break divider before block 5, 9, 13...
+        if (artIdx > 0 && artIdx % 4 === 0) {
+          const nextPage = Math.floor(artIdx / 4) + 1;
+          html += `
+            <div class="flex items-center gap-3 py-1 select-none">
+              <div class="flex-1 h-px bg-blue-300 border-t border-dashed border-blue-400"></div>
+              <span class="px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-blue-600 text-white shadow-xs">
+                A4 PAGE BREAK — START OF PAGE ${nextPage}
+              </span>
+              <div class="flex-1 h-px bg-blue-300 border-t border-dashed border-blue-400"></div>
+            </div>
+          `;
+        }
+
+        const pageNum = Math.floor(artIdx / 4) + 1;
+        const slotNum = (artIdx % 4) + 1;
+        const cards = art.cards || [];
+        const totalCols = cards.length * 2;
+        const minTableWidth = Math.max(1180, cards.length * 245);
+
+        // Column Letters Header Row (A, B [x], C, D [x], ...)
+        let colLettersRow = '';
+        cards.forEach((_, cIdx) => {
+          const l1 = colIndexToExcelLetter(cIdx * 2);
+          const l2 = colIndexToExcelLetter(cIdx * 2 + 1);
+          colLettersRow += `
+            <th class="bg-slate-200 text-slate-600 text-[10px] font-bold py-1 text-center w-[92px]">${l1}</th>
+            <th class="bg-slate-200 text-slate-600 text-[10px] font-bold py-1 text-center">
+              <div class="flex items-center justify-center gap-1.5">
+                <span>${l2}</span>
+                ${cards.length > 1 ? `<button type="button" onclick="removeComponentFromArticle(${artIdx}, ${cIdx})" class="w-4 h-4 rounded bg-slate-300 hover:bg-red-500 hover:text-white text-slate-700 inline-flex items-center justify-center text-[10px] leading-none cursor-pointer" title="Remove component column ${l1}:${l2}">✕</button>` : ''}
+              </div>
+            </th>
+          `;
+        });
+
+        // Row 1: Team Header (Black Bar)
+        const teamHeaderRow = cards.map(() => `
+          <th colspan="2" class="bg-black text-white text-xs font-extrabold py-1.5 text-center tracking-wide uppercase">
+            ${escapeHtml(teamName)}
+          </th>
+        `).join('');
+
+        // Helper for standard 2-col label/value rows
+        const buildFieldRow = (label, field, isTextarea = false) => {
+          return cards.map((card, cIdx) => {
+            const val = card[field] || '';
+            const inputHtml = isTextarea
+              ? `<textarea rows="2" oninput="updateCardField(${artIdx}, ${cIdx}, '${field}', this.value)" class="excel-cell-input text-[11px] font-bold uppercase">${escapeHtml(val)}</textarea>`
+              : `<input type="text" value="${escapeHtml(val)}" oninput="updateCardField(${artIdx}, ${cIdx}, '${field}', this.value)" class="excel-cell-input text-[11px] font-bold uppercase" />`;
+            return `
+              <td class="bg-slate-50/70 text-[10px] font-semibold text-slate-600 text-right px-1.5 py-1 select-none">${label}</td>
+              <td class="bg-white p-0">${inputHtml}</td>
+            `;
+          }).join('');
+        };
+
+        // Row 10: Supplier with custom reliable popover dropdown
+        const supplierRow = cards.map((card, cIdx) => {
+          const supId = `supInput_${artIdx}_${cIdx}`;
+          return `
+            <td class="bg-slate-50/70 text-[10px] font-semibold text-slate-600 text-right px-1.5 py-1 select-none">SUPPLIER</td>
+            <td class="bg-white p-0">
+              <div class="flex items-center">
+                <input type="text" id="${supId}" value="${escapeHtml(card.supplier || '')}"
+                  oninput="updateCardField(${artIdx}, ${cIdx}, 'supplier', this.value.toUpperCase())"
+                  class="excel-cell-input text-[11px] font-bold uppercase flex-1 min-w-0" />
+                <button type="button"
+                  onclick="openSupplierDropdown(event, document.getElementById('${supId}'), function(val){ updateCardField(${artIdx}, ${cIdx}, 'supplier', val); })"
+                  class="px-1.5 py-1 text-[10px] bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 border-l border-slate-200 cursor-pointer shrink-0"
+                  title="Select Supplier">▾</button>
+              </div>
+            </td>
+          `;
+        }).join('');
+
+        // Row 11: Artwork Paste / Drop / Crop Boxes
+        const artworkRow = cards.map((card, cIdx) => {
+          const hasImg = !!card.artwork;
+          return `
+            <td colspan="2" class="bg-white p-1.5 align-middle">
+              <div tabindex="0"
+                onpaste="handleArtworkPaste(event, ${artIdx}, ${cIdx})"
+                ondragover="event.preventDefault(); this.classList.add('drag-active');"
+                ondragleave="this.classList.remove('drag-active');"
+                ondrop="handleArtworkDrop(event, ${artIdx}, ${cIdx})"
+                class="artwork-paste-box relative h-32 rounded-lg border border-dashed border-slate-300 flex flex-col items-center justify-center p-1.5 text-center group overflow-hidden">
+                ${hasImg ? `
+                  <img src="${card.artwork}" alt="Artwork" class="max-h-full max-w-full object-contain pointer-events-none" />
+                  <div class="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition flex items-center gap-1 bg-white/95 rounded-lg p-0.5 shadow-sm border border-slate-200">
+                    ${appState.renderedPages.length ? `<button type="button" onclick="openCropModal(${artIdx}, ${cIdx})" class="px-1.5 py-0.5 text-[10px] font-bold bg-slate-800 text-white rounded cursor-pointer">Crop</button>` : ''}
+                    <button type="button" onclick="triggerArtworkFileUpload(${artIdx}, ${cIdx})" class="px-1.5 py-0.5 text-[10px] font-bold bg-blue-600 text-white rounded cursor-pointer">Change</button>
+                    <button type="button" onclick="clearCardArtwork(event, ${artIdx}, ${cIdx})" class="px-1.5 py-0.5 text-[10px] font-bold bg-red-600 text-white rounded cursor-pointer">✕</button>
+                  </div>
+                ` : `
+                  <div class="text-[10px] text-slate-400 font-medium leading-tight">
+                    <div class="font-bold text-slate-500">Click &amp; Ctrl+V to Paste</div>
+                    <div>or drop image here</div>
+                  </div>
+                  <div class="mt-2 flex items-center gap-1.5">
+                    <button type="button" onclick="triggerArtworkFileUpload(${artIdx}, ${cIdx})"
+                      class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-semibold border border-slate-300 cursor-pointer">
+                      Upload
+                    </button>
+                    ${appState.renderedPages.length ? `
+                      <button type="button" onclick="openCropModal(${artIdx}, ${cIdx})"
+                        class="px-2 py-0.5 rounded bg-red-50 hover:bg-red-100 text-red-700 text-[10px] font-semibold border border-red-200 cursor-pointer">
+                        Crop PDF
+                      </button>
+                    ` : ''}
+                  </div>
+                `}
+              </div>
+            </td>
+          `;
+        }).join('');
+
+        html += `
+          <div class="bg-white rounded-xl border border-slate-300 shadow-xs overflow-hidden">
+            <!-- Block Toolbar -->
+            <div class="px-3 py-2 bg-slate-800 text-white flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="px-2 py-0.5 rounded bg-blue-600 text-[10px] font-extrabold uppercase">
+                  Page ${pageNum} · Slot ${slotNum}/4
+                </span>
+                <span class="font-bold">${escapeHtml(art.cards[0]?.article || 'ARTICLE')}</span>
+                <span class="text-slate-400 text-[11px]">(${cards.length} components${art.sourceFile ? ` · ${escapeHtml(art.sourceFile)}` : ''})</span>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" onclick="moveArticleBlock(${artIdx}, -1)" ${artIdx === 0 ? 'disabled' : ''}
+                  class="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-30 text-white text-[11px] font-bold cursor-pointer" title="Move Block Up">↑</button>
+                <button type="button" onclick="moveArticleBlock(${artIdx}, 1)" ${artIdx === appState.articles.length - 1 ? 'disabled' : ''}
+                  class="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-30 text-white text-[11px] font-bold cursor-pointer" title="Move Block Down">↓</button>
+                <button type="button" onclick="addComponentToArticle(${artIdx})"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer">
+                  + Add Component
+                </button>
+                <button type="button" onclick="saveBlockAsModelRule(${artIdx})"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold cursor-pointer"
+                  title="Save this block's components/materials/suppliers as a fallback template in the active Model Profile">
+                  Save as Model Rule
+                </button>
+                <button type="button" onclick="duplicateArticleBlock(${artIdx})"
+                  class="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-slate-200 text-[11px] font-semibold cursor-pointer">
+                  Duplicate
+                </button>
+                <button type="button" onclick="deleteArticleBlock(${artIdx})"
+                  class="px-2 py-1 rounded bg-red-600/80 hover:bg-red-500 text-white text-[11px] font-semibold cursor-pointer">
+                  Delete
+                </button>
+              </div>
+            </div>
+
+            <!-- 11-Row Excel Matrix -->
+            <div class="overflow-x-auto">
+              <table class="excel-table w-full" style="min-width: ${minTableWidth}px;">
+                <thead>
+                  <tr>${colLettersRow}</tr>
+                  <tr>${teamHeaderRow}</tr>
+                </thead>
+                <tbody>
+                  <tr>${buildFieldRow('ARTICLE', 'article')}</tr>
+                  <tr>${buildFieldRow('SIZE', 'size')}</tr>
+                  <tr>${buildFieldRow('STAGE/SEASON', 'stageSeason')}</tr>
+                  <tr>${buildFieldRow('COMPONENT', 'component')}</tr>
+                  <tr>${buildFieldRow('MATERIAL', 'material', true)}</tr>
+                  <tr>${buildFieldRow('COLOR', 'color', true)}</tr>
+                  <tr>${buildFieldRow('PROCESS', 'process')}</tr>
+                  <tr>${buildFieldRow('QTY', 'qty')}</tr>
+                  <tr>${supplierRow}</tr>
+                  <tr>${artworkRow}</tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      });
+
+      container.innerHTML = html;
+      refreshIcons();
+    }
+
+    document.getElementById('teamNameInput').addEventListener('input', () => {
+      renderSheet();
+    });
+
+    // =========================================================================
+    // 8. RENDERED PDF REFERENCE PAGES & ARTWORK CROPPER MODAL
+    // =========================================================================
+    function renderPdfReferencePages() {
+      const section = document.getElementById('pdfReferenceSection');
+      const grid = document.getElementById('pdfPagesGrid');
+      if (!appState.renderedPages.length) {
+        section.classList.add('hidden');
+        grid.innerHTML = '';
+        return;
+      }
+      section.classList.remove('hidden');
+      grid.innerHTML = appState.renderedPages.map((pg, idx) => `
+        <div class="border border-slate-200 rounded-xl overflow-hidden bg-slate-50 flex flex-col">
+          <div class="px-3 py-1.5 bg-slate-100 border-b border-slate-200 flex items-center justify-between text-[11px] font-bold text-slate-700">
+            <span class="truncate">${escapeHtml(pg.fileName)}</span>
+            <span class="shrink-0 text-slate-500">Page ${pg.pageNum}</span>
+          </div>
+          <div class="p-2 flex-1 flex items-center justify-center bg-white">
+            <img src="${pg.dataUrl}" alt="Page ${pg.pageNum}" class="max-h-64 object-contain rounded border border-slate-100" />
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function openCropModal(artIdx, cardIdx) {
+      if (!appState.renderedPages.length) {
+        showToast('Upload a PDF first to crop directly from techpack pages.', 'warning');
+        return;
+      }
+      appState.activeCropTarget = { artIdx, cardIdx };
+      appState.cropRect = null;
+
+      const card = appState.articles[artIdx]?.cards?.[cardIdx];
+      document.getElementById('cropModalSubtitle').textContent =
+        `Target: ${card?.article || ''} — ${card?.component || 'Component'} · Drag a box over the sketch`;
+
+      const selector = document.getElementById('cropPageSelector');
+      selector.innerHTML = appState.renderedPages.map((pg, idx) =>
+        `<option value="${idx}">${escapeHtml(pg.fileName)} — Page ${pg.pageNum}</option>`
+      ).join('');
+
+      document.getElementById('cropSourceImg').src = appState.renderedPages[0].dataUrl;
+      document.getElementById('cropSelection').classList.add('hidden');
+      document.getElementById('applyCropBtn').disabled = true;
+      document.getElementById('cropModal').classList.remove('hidden');
+      refreshIcons();
+    }
+
+    function closeCropModal() {
+      document.getElementById('cropModal').classList.add('hidden');
+      appState.activeCropTarget = null;
+      appState.cropRect = null;
+      appState.isDraggingCrop = false;
+    }
+
+    document.getElementById('cropPageSelector').addEventListener('change', (e) => {
+      const pg = appState.renderedPages[Number(e.target.value)];
+      if (pg) {
+        document.getElementById('cropSourceImg').src = pg.dataUrl;
+        document.getElementById('cropSelection').classList.add('hidden');
+        document.getElementById('applyCropBtn').disabled = true;
+        appState.cropRect = null;
+      }
+    });
+
+    document.getElementById('closeCropModalBtn').addEventListener('click', closeCropModal);
+    document.getElementById('cancelCropBtn').addEventListener('click', closeCropModal);
+
+    (function initCropperDrag() {
+      const wrapper = document.getElementById('cropCanvasWrapper');
+      const selEl = document.getElementById('cropSelection');
+      const applyBtn = document.getElementById('applyCropBtn');
+
+      wrapper.addEventListener('mousedown', (e) => {
+        const rect = wrapper.getBoundingClientRect();
+        appState.isDraggingCrop = true;
+        appState.cropStart = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+        appState.cropRect = { x: appState.cropStart.x, y: appState.cropStart.y, w: 0, h: 0 };
+        selEl.classList.remove('hidden');
+        selEl.style.left = `${appState.cropStart.x}px`;
+        selEl.style.top = `${appState.cropStart.y}px`;
+        selEl.style.width = '0px';
+        selEl.style.height = '0px';
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!appState.isDraggingCrop) return;
+        const rect = wrapper.getBoundingClientRect();
+        const curX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+        const curY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+        const x = Math.min(appState.cropStart.x, curX);
+        const y = Math.min(appState.cropStart.y, curY);
+        const w = Math.abs(curX - appState.cropStart.x);
+        const h = Math.abs(curY - appState.cropStart.y);
+        appState.cropRect = { x, y, w, h };
+        selEl.style.left = `${x}px`;
+        selEl.style.top = `${y}px`;
+        selEl.style.width = `${w}px`;
+        selEl.style.height = `${h}px`;
+        applyBtn.disabled = w < 10 || h < 10;
+      });
+
+      window.addEventListener('mouseup', () => {
+        appState.isDraggingCrop = false;
+      });
+
+      applyBtn.addEventListener('click', () => {
+        if (!appState.activeCropTarget || !appState.cropRect) return;
+        const img = document.getElementById('cropSourceImg');
+        const scaleX = img.naturalWidth / img.clientWidth;
+        const scaleY = img.naturalHeight / img.clientHeight;
+        const sx = Math.round(appState.cropRect.x * scaleX);
+        const sy = Math.round(appState.cropRect.y * scaleY);
+        const sw = Math.round(appState.cropRect.w * scaleX);
+        const sh = Math.round(appState.cropRect.h * scaleY);
+        if (sw < 5 || sh < 5) return;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = sw;
+        canvas.height = sh;
+        canvas.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+
+        const { artIdx, cardIdx } = appState.activeCropTarget;
+        appState.articles[artIdx].cards[cardIdx].artwork = canvas.toDataURL('image/png');
+        closeCropModal();
+        renderSheet();
+        showToast('Cropped artwork inserted!', 'success');
+      });
+    })();
+
+    // =========================================================================
+    // 9. SAMPLE LOADER, BLANK ARTICLE & CLEAR ALL
+    // =========================================================================
+    function createBlankArticleBlock() {
+      const profile = getActiveModelProfile();
+      const cards = (profile.slots || []).map(slot => ({
+        article: `${profile.name}-001`,
+        size: 'GRADE SCHOOL',
+        stageSeason: 'CFM S2-27',
+        component: slot.component,
+        material: '',
+        color: '',
+        process: slot.defaultProcess || 'EMBROIDERY',
+        qty: '1 PRS',
+        supplier: slot.defaultSupplier || 'CBMJ',
+        artwork: null
+      }));
+      return {
+        id: 'art_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        sourceFile: 'Manual Entry',
+        modelName: profile.name,
+        cards
+      };
+    }
+
+    document.getElementById('addBlankArticleBtn').addEventListener('click', () => {
+      appState.articles.push(createBlankArticleBlock());
+      renderSheet();
+      showToast('Added blank article block.', 'info');
+    });
+
+    document.getElementById('clearAllBtn').addEventListener('click', () => {
+      appState.articles = [];
+      appState.renderedPages = [];
+      appState.uploadedFiles = [];
+      appState.lastRawFiles = [];
+      document.getElementById('uploadConsole').classList.add('hidden');
+      renderUploadedFileChips();
+      renderSheet();
+      renderPdfReferencePages();
+      showToast('Workspace cleared.', 'info');
+    });
+
+    document.getElementById('loadSampleBtn').addEventListener('click', () => {
+      const samples = [
+        { code: 'G9060AGA', size: 'GRADE SCHOOL (3.5-7)', colorMain: 'SEA SALT / RAIN CLOUD', colorAccent: 'TIMBERWOLF' },
+        { code: 'P9060AGA', size: 'PRE SCHOOL (10.5-3)', colorMain: 'SEA SALT / RAIN CLOUD', colorAccent: 'TIMBERWOLF' },
+        { code: 'I9060AGA', size: 'INFANT (2-10)', colorMain: 'SEA SALT / RAIN CLOUD', colorAccent: 'TIMBERWOLF' },
+        { code: 'U9060BLK', size: 'ADULT (4-13)', colorMain: 'BLACK / CASTLEROCK', colorAccent: 'SILVER METALLIC' }
+      ];
+      appState.articles = samples.map((s, i) => ({
+        id: 'sample_' + Date.now() + '_' + i,
+        sourceFile: `${s.code}_TECHPACK.pdf`,
+        modelName: '9060',
+        cards: [
+          { article: s.code, size: s.size, stageSeason: 'CFM S2-27', component: 'BACKTAB', material: 'SUEDE 1.2-1.4MM', color: s.colorMain, process: 'EMBROIDERY', qty: '1 PRS', supplier: 'CBMJ', artwork: null },
+          { article: s.code, size: s.size, stageSeason: 'CFM S2-27', component: 'TONGUE LOGO/BADGE', material: 'TPU BADGE / MESH', color: s.colorAccent, process: 'SCREEN PRINT', qty: '1 PRS', supplier: 'INHOUSE', artwork: null },
+          { article: s.code, size: s.size, stageSeason: 'CFM S2-27', component: 'THROATSTAY', material: 'SYNTHETIC LEATHER 1.2MM', color: s.colorMain, process: 'EMBROIDERY', qty: '1 PRS', supplier: 'CBMJ', artwork: null },
+          { article: s.code, size: s.size, stageSeason: 'CFM S2-27', component: 'N LOGO MEDIAL', material: 'SYNTHETIC NUBUCK', color: s.colorAccent, process: 'EMBROIDERY', qty: '1 PRS', supplier: 'CBMJ', artwork: null },
+          { article: s.code, size: s.size, stageSeason: 'CFM S2-27', component: 'N LOGO LATERAL', material: 'REFLECTIVE SYNTHETIC', color: s.colorAccent, process: 'SCREEN PRINT ROKOK', qty: '1 PRS', supplier: 'INHOUSE', artwork: null }
+        ]
+      }));
+      renderSheet();
+      showToast('Loaded 4-Block Sample Sheet (1 full A4 Page)!', 'success');
+    });
+
+    // =========================================================================
+    // 10. DIRECT A4 PRINT SHEET BUILDER (4 BLOCKS PER PAGE, DYNAMIC COLUMNS)
+    // =========================================================================
+    function buildExactPrintSheet() {
+      const container = document.getElementById('print-exact-sheet');
+      const teamName = (document.getElementById('teamNameInput').value || 'WATI TEAM').toUpperCase();
+      container.innerHTML = '';
+
+      for (let i = 0; i < appState.articles.length; i += 4) {
+        const chunk = appState.articles.slice(i, i + 4);
+        const pageDiv = document.createElement('div');
+        pageDiv.className = 'exact-print-page';
+
+        chunk.forEach(art => {
+          const cards = art.cards || [];
+          const isDense = cards.length >= 6;
+          const pairPct = 100 / Math.max(1, cards.length);
+          const lblPct = (pairPct * 0.36).toFixed(2);
+          const valPct = (pairPct * 0.64).toFixed(2);
+
+          const colgroup = cards.map(() => `<col style="width:${lblPct}%"><col style="width:${valPct}%">`).join('');
+          const rowTeam = cards.map(() => `<th colspan="2">${escapeHtml(teamName)}</th>`).join('');
+
+          const buildRow = (label, field, cls = 'ep-row-std', valCls = 'ep-val') => `
+            <tr class="${cls}">
+              ${cards.map(c => `<td class="ep-lbl">${label}</td><td class="${valCls}">${escapeHtml(c[field] || '')}</td>`).join('')}
+            </tr>
+          `;
+
+          const rowArt = `
+            <tr class="ep-row-art">
+              ${cards.map(c => `<td colspan="2">${c.artwork ? `<img src="${c.artwork}" alt="Artwork" />` : ''}</td>`).join('')}
+            </tr>
+          `;
+
+          const table = document.createElement('table');
+          table.className = `exact-print-block-table ${isDense ? 'ep-dense' : ''}`;
+          table.innerHTML = `
+            <colgroup>${colgroup}</colgroup>
+            <thead><tr class="ep-row-team">${rowTeam}</tr></thead>
+            <tbody>
+              ${buildRow('ARTICLE', 'article')}
+              ${buildRow('SIZE', 'size')}
+              ${buildRow('STAGE/SEASON', 'stageSeason')}
+              ${buildRow('COMPONENT', 'component')}
+              ${buildRow('MATERIAL', 'material', 'ep-row-mat', 'ep-val ep-val-sm')}
+              ${buildRow('COLOR', 'color', 'ep-row-col', 'ep-val ep-val-sm')}
+              ${buildRow('PROCESS', 'process')}
+              ${buildRow('QTY', 'qty')}
+              ${buildRow('SUPPLIER', 'supplier')}
+              ${rowArt}
+            </tbody>
+          `;
+          pageDiv.appendChild(table);
+        });
+
+        container.appendChild(pageDiv);
+      }
+    }
+
+    document.getElementById('printDirectBtn').addEventListener('click', () => {
+      if (!appState.articles.length) {
+        showToast('Add or extract at least 1 article block before printing.', 'warning');
+        return;
+      }
+      buildExactPrintSheet();
+      window.print();
+    });
+
+    // =========================================================================
+    // 11. EXCELJS .XLSX EXPORT (DYNAMIC COLUMNS + EMBEDDED ARTWORK)
+    // =========================================================================
+    document.getElementById('exportExcelBtn').addEventListener('click', async () => {
+      if (!appState.articles.length) {
+        showToast('Add or extract at least 1 article block before exporting.', 'warning');
+        return;
+      }
+      if (!window.ExcelJS) {
+        showToast('ExcelJS library is not loaded.', 'error');
+        return;
+      }
+
+      try {
+        const workbook = new ExcelJS.Workbook();
+        const tabName = (document.getElementById('sheetNameInput').value || 'SUBCONT').slice(0, 31);
+        const teamName = (document.getElementById('teamNameInput').value || 'WATI TEAM').toUpperCase();
+        const ws = workbook.addWorksheet(tabName, {
+          pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+        });
+
+        const maxCards = Math.max(...appState.articles.map(a => (a.cards || []).length), 5);
+        for (let c = 0; c < maxCards; c++) {
+          ws.getColumn(c * 2 + 1).width = 14;
+          ws.getColumn(c * 2 + 2).width = 22;
+        }
+
+        const thinBorder = {
+          top: { style: 'thin', color: { argb: 'FF000000' } },
+          left: { style: 'thin', color: { argb: 'FF000000' } },
+          bottom: { style: 'thin', color: { argb: 'FF000000' } },
+          right: { style: 'thin', color: { argb: 'FF000000' } }
+        };
+
+        let currentRow = 1;
+        for (const art of appState.articles) {
+          const cards = art.cards || [];
+          const blockStartRow = currentRow;
+
+          // Row 1: Team Header
+          ws.getRow(blockStartRow).height = 18;
+          cards.forEach((_, cIdx) => {
+            const c1 = cIdx * 2 + 1;
+            const c2 = cIdx * 2 + 2;
+            ws.mergeCells(blockStartRow, c1, blockStartRow, c2);
+            const cell = ws.getCell(blockStartRow, c1);
+            cell.value = teamName;
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF000000' } };
+            cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.alignment = { horizontal: 'center', vertical: 'middle' };
+            cell.border = thinBorder;
+            ws.getCell(blockStartRow, c2).border = thinBorder;
+          });
+
+          const fields = [
+            { label: 'ARTICLE', key: 'article', height: 16 },
+            { label: 'SIZE', key: 'size', height: 16 },
+            { label: 'STAGE/SEASON', key: 'stageSeason', height: 16 },
+            { label: 'COMPONENT', key: 'component', height: 16 },
+            { label: 'MATERIAL', key: 'material', height: 32 },
+            { label: 'COLOR', key: 'color', height: 28 },
+            { label: 'PROCESS', key: 'process', height: 16 },
+            { label: 'QTY', key: 'qty', height: 16 },
+            { label: 'SUPPLIER', key: 'supplier', height: 16 }
+          ];
+
+          fields.forEach((f, fOffset) => {
+            const rNum = blockStartRow + 1 + fOffset;
+            ws.getRow(rNum).height = f.height;
+            cards.forEach((card, cIdx) => {
+              const lblCell = ws.getCell(rNum, cIdx * 2 + 1);
+              const valCell = ws.getCell(rNum, cIdx * 2 + 2);
+              lblCell.value = f.label;
+              lblCell.font = { name: 'Calibri', size: 9, bold: false };
+              lblCell.alignment = { horizontal: 'right', vertical: 'middle' };
+              lblCell.border = thinBorder;
+
+              valCell.value = card[f.key] || '';
+              valCell.font = { name: 'Calibri', size: 9, bold: true };
+              valCell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+              valCell.border = thinBorder;
+            });
+          });
+
+          // Row 11: Artwork Row
+          const artRowNum = blockStartRow + 10;
+          ws.getRow(artRowNum).height = 88;
+          cards.forEach((card, cIdx) => {
+            const c1 = cIdx * 2 + 1;
+            const c2 = cIdx * 2 + 2;
+            ws.mergeCells(artRowNum, c1, artRowNum, c2);
+            ws.getCell(artRowNum, c1).border = thinBorder;
+            ws.getCell(artRowNum, c2).border = thinBorder;
+
+            if (card.artwork && card.artwork.startsWith('data:image/')) {
+              const ext = card.artwork.includes('image/jpeg') ? 'jpeg' : 'png';
+              const imgId = workbook.addImage({ base64: card.artwork, extension: ext });
+              ws.addImage(imgId, {
+                tl: { col: c1 - 1 + 0.15, row: artRowNum - 1 + 0.08 },
+                br: { col: c2 - 0.15, row: artRowNum - 0.08 },
+                editAs: 'oneCell'
+              });
+            }
+          });
+
+          currentRow += 11;
+        }
+
+        const buffer = await workbook.xlsx.writeBuffer();
+        const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        let fileName = (document.getElementById('fileNameInput').value || 'SUBCONT_SHEET.xlsx').trim();
+        if (!fileName.toLowerCase().endsWith('.xlsx')) fileName += '.xlsx';
+        a.href = url;
+        a.download = fileName;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast(`Exported ${fileName} successfully!`, 'success');
+      } catch (err) {
+        console.error('Excel export error:', err);
+        showToast('Excel export failed: ' + err.message, 'error');
+      }
+    });
+
+    // =========================================================================
+    // 12. 100% AIR-GAPPED OFFLINE BUNDLE EXPORTER (.HTML)
+    // =========================================================================
+    document.getElementById('downloadOfflineAppBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('downloadOfflineAppBtn');
+      const originalHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span>Bundling Offline App...</span>';
+
+      try {
+        let htmlDoc = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+        const closeScript = '<' + '/script>';
+        const scriptCloseRe = new RegExp('<\\/script>', 'gi');
+
+        // Bake current Model Profiles & Suppliers directly into localStorage bootstrap
+        const bakedStateScript =
+          '<script>' +
+          'try {' +
+          `localStorage.setItem(${JSON.stringify(MODEL_PROFILES_STORAGE_KEY)}, ${JSON.stringify(JSON.stringify(appState.modelProfiles))});` +
+          `localStorage.setItem(${JSON.stringify(SUPPLIER_STORAGE_KEY)}, ${JSON.stringify(JSON.stringify(appState.suppliers))});` +
+          '} catch(e) {}' +
+          closeScript;
+
+        // Attempt to inline PDF.js and ExcelJS for true air-gapped offline execution
+        const cdnScripts = [
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+          'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'
+        ];
+
+        for (const src of cdnScripts) {
+          try {
+            const resp = await fetch(src);
+            if (resp.ok) {
+              const code = (await resp.text()).replace(scriptCloseRe, '<\\/script>');
+              const tagRe = new RegExp(`<script[^>]+src=["']${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*><\\/script>`, 'i');
+              htmlDoc = htmlDoc.replace(tagRe, `<script>${code}${closeScript}`);
+            }
+          } catch (e) {
+            // Keep CDN tag if offline during bundle creation
+          }
+        }
+
+        htmlDoc = htmlDoc.replace('<head>', `<head>\n${bakedStateScript}`);
+
+        const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'Parkland_Techpack_Subcont_OFFLINE.html';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Downloaded Parkland_Techpack_Subcont_OFFLINE.html (with your Model Rules baked in)!', 'success');
+      } catch (err) {
+        showToast('Offline bundle error: ' + err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+        refreshIcons();
+      }
+    });
+
+    // =========================================================================
+    // 13. BOOTSTRAP ON LOAD
+    // =========================================================================
+    syncModelProfileSelectors();
+    updateSummaryStats();
+    refreshIcons();
+  </script>
+</body>
+</html>
