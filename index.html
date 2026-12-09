@@ -1967,7 +1967,7 @@
     function updateCardField(artIdx, cardIdx, field, value) {
       const art = appState.articles[artIdx];
       if (!art || !art.cards[cardIdx]) return;
-      const syncFields = ['article', 'stageSeason'];
+      const syncFields = ['article', 'size', 'stageSeason', 'qty'];
       const prevSlot0Val = art.cards[0]?.[field] ?? '';
       art.cards[cardIdx][field] = value;
 
@@ -1995,6 +1995,21 @@
           }
         }
       }
+    }
+
+    function syncBlockToSlot1(artIdx) {
+      const art = appState.articles[artIdx];
+      if (!art || !art.cards || art.cards.length < 2) return;
+      const ref = art.cards[0];
+      const syncFields = ['article', 'size', 'stageSeason', 'qty'];
+      for (let i = 1; i < art.cards.length; i++) {
+        syncFields.forEach(f => {
+          art.cards[i][f] = ref[f] ?? '';
+        });
+        delete art.cards[i]._manual;
+      }
+      renderSheet();
+      showToast('Synced Article, Size, Stage/Season & Qty from Slot 1 to all slots', 'success');
     }
 
     function moveArticleBlock(artIdx, direction) {
@@ -2287,6 +2302,11 @@
                   class="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-30 text-white text-[11px] font-bold cursor-pointer" title="Move Block Up">↑</button>
                 <button type="button" onclick="moveArticleBlock(${artIdx}, 1)" ${artIdx === appState.articles.length - 1 ? 'disabled' : ''}
                   class="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-30 text-white text-[11px] font-bold cursor-pointer" title="Move Block Down">↓</button>
+                <button type="button" onclick="syncBlockToSlot1(${artIdx})"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold cursor-pointer"
+                  title="Reset all slots' Article, Size, Stage/Season & Qty to match Slot 1">
+                  Sync to Slot 1
+                </button>
                 <button type="button" onclick="addComponentToArticle(${artIdx})"
                   class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer">
                   + Add Component
