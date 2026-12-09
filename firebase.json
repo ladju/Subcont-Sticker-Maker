@@ -4,6 +4,7 @@
     "indexes": "firestore.indexes.json"
   },
   "hosting": {
+    "site": "pwi-subcont-sticker",
     "public": ".",
     "ignore": [
       "firebase.json",
