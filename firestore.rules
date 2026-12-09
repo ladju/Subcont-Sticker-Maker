@@ -1,0 +1,92 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures
+// for the Subcont-Sticker-Maker internal factory team app.
+// Access model: Explicitly configured as "Open to anyone with the
+// link (no login needed)" per user request, scoped strictly to
+// two shared non-PII configuration documents.
+//
+// Collection: shared_config
+// Document ID: model_profiles
+// Fields:
+//   - profiles: list (required, 1..100 items) - New Balance model rules
+//   - updatedAt: int | timestamp (required) - Last update timestamp
+//
+// Collection: shared_config
+// Document ID: suppliers
+// Fields:
+//   - list: list (required, 1..200 items) - Custom supplier list
+//   - updatedAt: int | timestamp (required) - Last update timestamp
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidSizedList(val, minSize, maxSize) {
+      return val is list && val.size() >= minSize && val.size() <= maxSize;
+    }
+
+    function isValidUpdatedAt(val) {
+      return val is int || val is timestamp;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidModelProfiles(data) {
+      return hasOnlyAllowedFields(['profiles', 'updatedAt']) &&
+             hasRequiredFields(['profiles', 'updatedAt']) &&
+             isValidSizedList(data.profiles, 1, 100) &&
+             isValidUpdatedAt(data.updatedAt);
+    }
+
+    function isValidSuppliers(data) {
+      return hasOnlyAllowedFields(['list', 'updatedAt']) &&
+             hasRequiredFields(['list', 'updatedAt']) &&
+             isValidSizedList(data.list, 1, 200) &&
+             isValidUpdatedAt(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /shared_config/model_profiles {
+      allow read: if true;
+      allow create, update: if isValidModelProfiles(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /shared_config/suppliers {
+      allow read: if true;
+      allow create, update: if isValidSuppliers(request.resource.data);
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

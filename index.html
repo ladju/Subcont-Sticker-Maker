@@ -11,6 +11,9 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Firebase SDK (App + Firestore) for real-time multi-user Model Rules & Supplier sync -->
+  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore-compat.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     body {
@@ -285,6 +288,12 @@
             <h1 class="text-base sm:text-lg font-bold tracking-tight">Techpack → Subcontract Converter</h1>
             <span class="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full">
               100% Free & Offline
+            </span>
+            <span id="cloudSyncBadge"
+              class="inline-flex items-center gap-1.5 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700 rounded-full"
+              title="Real-time team sync for Model Rules and Custom Suppliers">
+              <span id="cloudSyncDot" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+              <span id="cloudSyncText">Sync: Connecting...</span>
             </span>
           </div>
           <p class="text-xs text-slate-400">Auto-detects New Balance techpacks into standardized A4 Subcontract Sheets (5, 6, or more components)</p>
@@ -843,6 +852,9 @@
       try {
         localStorage.setItem(SUPPLIER_STORAGE_KEY, JSON.stringify(list));
       } catch (e) { /* ignore */ }
+      if (typeof syncSuppliersToCloud === 'function') {
+        syncSuppliersToCloud(list);
+      }
     }
 
     function loadModelProfiles() {
@@ -861,6 +873,164 @@
       try {
         localStorage.setItem(MODEL_PROFILES_STORAGE_KEY, JSON.stringify(profiles));
       } catch (e) { /* ignore */ }
+      if (typeof syncModelProfilesToCloud === 'function') {
+        syncModelProfilesToCloud(profiles);
+      }
+    }
+
+    // =========================================================================
+    // 1B. REAL-TIME MULTI-USER CLOUD SYNC (FIREBASE FIRESTORE)
+    // =========================================================================
+    const FIREBASE_CONFIG = {
+      projectId: 'subcont-sticker-maker-d6cf4',
+      appId: '1:959449520061:web:1c8ed4ade1ac22ab4964d4',
+      storageBucket: 'subcont-sticker-maker-d6cf4.firebasestorage.app',
+      apiKey: 'AIzaSyDVcPXTN_gW5YZpMYdzbBHUg9wLIaGTyGM',
+      authDomain: 'subcont-sticker-maker-d6cf4.firebaseapp.com',
+      messagingSenderId: '959449520061',
+      measurementId: 'G-PZJ7NNWR8Z'
+    };
+
+    let firestoreDb = null;
+    let isApplyingRemoteSync = false;
+    let lastLocalProfilesWriteTs = 0;
+    let lastLocalSuppliersWriteTs = 0;
+
+    function setCloudSyncStatus(state, label) {
+      const badge = document.getElementById('cloudSyncBadge');
+      const dot = document.getElementById('cloudSyncDot');
+      const text = document.getElementById('cloudSyncText');
+      if (!badge || !dot || !text) return;
+      text.textContent = label;
+      if (state === 'live') {
+        badge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-sky-500/20 text-sky-200 border border-sky-400/40 rounded-full';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse';
+      } else if (state === 'saving') {
+        badge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-200 border border-amber-400/40 rounded-full';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse';
+      } else {
+        badge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-slate-800 text-slate-400 border border-slate-700 rounded-full';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-500';
+      }
+    }
+
+    function syncModelProfilesToCloud(profiles) {
+      if (!firestoreDb || isApplyingRemoteSync) return;
+      const now = Date.now();
+      lastLocalProfilesWriteTs = now;
+      setCloudSyncStatus('saving', 'Sync: Saving...');
+      firestoreDb.collection('shared_config').doc('model_profiles').set({
+        profiles: JSON.parse(JSON.stringify(profiles)),
+        updatedAt: now
+      }).then(() => {
+        setCloudSyncStatus('live', 'Team Sync: Live');
+      }).catch((err) => {
+        console.warn('Firestore model_profiles write failed:', err);
+        setCloudSyncStatus('offline', 'Sync: Offline (Local)');
+      });
+    }
+
+    function syncSuppliersToCloud(list) {
+      if (!firestoreDb || isApplyingRemoteSync) return;
+      const now = Date.now();
+      lastLocalSuppliersWriteTs = now;
+      setCloudSyncStatus('saving', 'Sync: Saving...');
+      firestoreDb.collection('shared_config').doc('suppliers').set({
+        list: [...list],
+        updatedAt: now
+      }).then(() => {
+        setCloudSyncStatus('live', 'Team Sync: Live');
+      }).catch((err) => {
+        console.warn('Firestore suppliers write failed:', err);
+        setCloudSyncStatus('offline', 'Sync: Offline (Local)');
+      });
+    }
+
+    function initCloudSync() {
+      if (!window.firebase || !firebase.firestore) {
+        setCloudSyncStatus('offline', 'Sync: Offline (Local)');
+        return;
+      }
+      try {
+        if (!firebase.apps.length) {
+          firebase.initializeApp(FIREBASE_CONFIG);
+        }
+        firestoreDb = firebase.firestore();
+
+        // 1) Real-time listener for shared Model Profiles
+        firestoreDb.collection('shared_config').doc('model_profiles').onSnapshot((doc) => {
+          setCloudSyncStatus('live', 'Team Sync: Live');
+          if (!doc.exists) {
+            // Seed initial built-in/local profiles on first run
+            syncModelProfilesToCloud(appState.modelProfiles);
+            return;
+          }
+          const data = doc.data();
+          if (!data || !Array.isArray(data.profiles) || data.profiles.length === 0) return;
+
+          const isOwnWrite = data.updatedAt && data.updatedAt === lastLocalProfilesWriteTs;
+          isApplyingRemoteSync = true;
+          try {
+            appState.modelProfiles = data.profiles;
+            try {
+              localStorage.setItem(MODEL_PROFILES_STORAGE_KEY, JSON.stringify(appState.modelProfiles));
+            } catch (e) { /* ignore */ }
+
+            if (!appState.modelProfiles.some(m => m.id === appState.activeModelId)) {
+              appState.activeModelId = appState.modelProfiles[0]?.id || 'model_9060';
+            }
+            if (typeof syncModelProfileSelectors === 'function') {
+              syncModelProfileSelectors();
+            }
+            // Refresh modal if open and update came from another user
+            const modalEl = document.getElementById('modelProfileModal');
+            if (!isOwnWrite && modalEl && !modalEl.classList.contains('hidden') && typeof populateModelProfileModal === 'function') {
+              populateModelProfileModal();
+            }
+            if (!isOwnWrite && !doc.metadata.hasPendingWrites && typeof showToast === 'function') {
+              showToast('Model rules updated from team sync', 'info');
+            }
+          } finally {
+            isApplyingRemoteSync = false;
+          }
+        }, (err) => {
+          console.warn('Firestore model_profiles listener error:', err);
+          setCloudSyncStatus('offline', 'Sync: Offline (Local)');
+        });
+
+        // 2) Real-time listener for shared Custom Suppliers
+        firestoreDb.collection('shared_config').doc('suppliers').onSnapshot((doc) => {
+          if (!doc.exists) {
+            syncSuppliersToCloud(appState.suppliers);
+            return;
+          }
+          const data = doc.data();
+          if (!data || !Array.isArray(data.list) || data.list.length === 0) return;
+
+          const isOwnWrite = data.updatedAt && data.updatedAt === lastLocalSuppliersWriteTs;
+          isApplyingRemoteSync = true;
+          try {
+            const merged = Array.from(new Set([...DEFAULT_SUPPLIERS, ...data.list]))
+              .map(s => String(s || '').trim().toUpperCase())
+              .filter(Boolean);
+            appState.suppliers = merged.length ? merged : [...DEFAULT_SUPPLIERS];
+            try {
+              localStorage.setItem(SUPPLIER_STORAGE_KEY, JSON.stringify(appState.suppliers));
+            } catch (e) { /* ignore */ }
+
+            if (!isOwnWrite && typeof renderSupplierList === 'function') {
+              renderSupplierList();
+            }
+          } finally {
+            isApplyingRemoteSync = false;
+          }
+        }, (err) => {
+          console.warn('Firestore suppliers listener error:', err);
+        });
+      } catch (err) {
+        console.warn('Firebase init failed, using localStorage only:', err);
+        setCloudSyncStatus('offline', 'Sync: Offline (Local)');
+      }
     }
 
     const appState = {
@@ -2600,6 +2770,7 @@
     syncModelProfileSelectors();
     updateSummaryStats();
     refreshIcons();
+    initCloudSync();
   </script>
 </body>
 </html>
