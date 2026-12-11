@@ -6,14 +6,24 @@
   <title>Footwear Techpack → Subcontract Excel Converter</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- PDF.js for client-side PDF rendering & spatial text extraction -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"
+    integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e"
+    crossorigin="anonymous"></script>
   <!-- ExcelJS for exact styled .xlsx generation with embedded images -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
-  <!-- Lucide Icons -->
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"
+    integrity="sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz"
+    crossorigin="anonymous"></script>
+  <!-- Lucide Icons (pinned version with SRI) -->
+  <script src="https://unpkg.com/lucide@1.89.0/dist/umd/lucide.min.js"
+    integrity="sha384-l3w3Rss/MaguVRiDBTW1Ez3kZSvUiG2kW4W4IUvQh0nvEFxQbeODaNYE9rsvpft2"
+    crossorigin="anonymous"></script>
   <!-- Firebase SDK (App + Firestore) for real-time multi-user Model Rules & Supplier sync -->
-  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-app-compat.js"
+    integrity="sha384-4DnN3LMk363cZnO0ZZ+46dvN6+1On5ODUbq/68J4ZeSDAghncVXodw2jecSmTyAe"
+    crossorigin="anonymous"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore-compat.js"
+    integrity="sha384-OWv+RYFfLxKnRm2S6RYMcxn1Un3vxC0dbSWy7XC9DKsJGGHMWBCbDV27k62l/2XK"
+    crossorigin="anonymous"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     body {
@@ -588,7 +598,7 @@
 
       <div class="p-5 space-y-4">
         <form id="addSupplierForm" class="flex gap-2">
-          <input type="text" id="newSupplierInput" placeholder="Enter supplier name (e.g. PT. MITRA)"
+          <input type="text" id="newSupplierInput" maxlength="80" placeholder="Enter supplier name (e.g. PT. MITRA)"
             class="flex-1 px-3 py-2 text-xs font-bold uppercase rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none" required />
           <button type="submit"
             class="px-4 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-xs transition cursor-pointer">
@@ -834,15 +844,113 @@
       }
     ];
 
+    const ALLOWED_ARTWORK_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+    const MAX_ARTWORK_BYTES = 10 * 1024 * 1024;
+    const MAX_PDF_BYTES = 50 * 1024 * 1024;
+    const MAX_PDF_PAGES = 100;
+
+    function isSafeArtworkDataUrl(val) {
+      return typeof val === 'string' && /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(val);
+    }
+
+    function safeInlineJson(value) {
+      return JSON.stringify(value)
+        .replace(/</g, '\\u003c')
+        .replace(/>/g, '\\u003e')
+        .replace(/&/g, '\\u0026')
+        .replace(/\u2028/g, '\\u2028')
+        .replace(/\u2029/g, '\\u2029');
+    }
+
+    function sanitizeSuppliersList(rawList) {
+      const incoming = Array.isArray(rawList) ? rawList : [];
+      const merged = Array.from(new Set(
+        [...DEFAULT_SUPPLIERS, ...incoming]
+          .filter(s => typeof s === 'string' || typeof s === 'number')
+          .map(s => String(s).trim().toUpperCase().slice(0, 80))
+          .filter(Boolean)
+      )).slice(0, 200);
+      return merged.length ? merged : [...DEFAULT_SUPPLIERS];
+    }
+
+    function sanitizeModelProfiles(rawProfiles) {
+      if (!Array.isArray(rawProfiles) || rawProfiles.length === 0) return null;
+      const cleanProfiles = [];
+      for (let idx = 0; idx < Math.min(rawProfiles.length, 100); idx++) {
+        const p = rawProfiles[idx];
+        if (!p || typeof p !== 'object' || Array.isArray(p)) continue;
+
+        const name = (typeof p.name === 'string' ? p.name : 'UNNAMED').trim().toUpperCase().slice(0, 80) || 'UNNAMED';
+        const id = (typeof p.id === 'string' ? p.id : '').trim().slice(0, 64) || `model_${idx}`;
+        const rawPrefixes = Array.isArray(p.prefixes) ? p.prefixes : [];
+        const prefixes = rawPrefixes
+          .slice(0, 30)
+          .filter(v => typeof v === 'string' || typeof v === 'number')
+          .map(v => String(v).trim().toUpperCase().slice(0, 40))
+          .filter(Boolean);
+        const sheetTab = (typeof p.sheetTab === 'string' ? p.sheetTab : name).trim().toUpperCase().slice(0, 31) || name.slice(0, 31);
+
+        const rawSlots = Array.isArray(p.slots) ? p.slots : [];
+        const slots = [];
+        for (const s of rawSlots.slice(0, 30)) {
+          if (!s || typeof s !== 'object' || Array.isArray(s)) continue;
+          const kws = Array.isArray(s.keywords)
+            ? s.keywords.slice(0, 30).filter(k => typeof k === 'string' || typeof k === 'number').map(k => String(k).trim().toUpperCase().slice(0, 60)).filter(Boolean)
+            : (typeof s.keywords === 'string' ? s.keywords : '').split(',').slice(0, 30).map(k => k.trim().toUpperCase().slice(0, 60)).filter(Boolean);
+          const comp = (typeof s.component === 'string' ? s.component : '').trim().toUpperCase().slice(0, 80) || `COMPONENT ${slots.length + 1}`;
+          const proc = (typeof s.defaultProcess === 'string' ? s.defaultProcess : '').trim().toUpperCase().slice(0, 80);
+          const sup = (typeof s.defaultSupplier === 'string' ? s.defaultSupplier : '').trim().toUpperCase().slice(0, 80) || 'CBMJ';
+          slots.push({
+            component: comp,
+            keywords: kws,
+            defaultProcess: proc,
+            defaultSupplier: sup
+          });
+        }
+        if (slots.length === 0) continue;
+
+        const rawExamples = Array.isArray(p.examples) ? p.examples : [];
+        const examples = [];
+        for (const ex of rawExamples.slice(0, 20)) {
+          if (!ex || typeof ex !== 'object' || Array.isArray(ex)) continue;
+          const exCards = Array.isArray(ex.cards) ? ex.cards.slice(0, 30) : [];
+          const cleanCards = [];
+          for (const c of exCards) {
+            if (!c || typeof c !== 'object' || Array.isArray(c)) continue;
+            cleanCards.push({
+              component: (typeof c.component === 'string' ? c.component : '').slice(0, 300),
+              material: (typeof c.material === 'string' ? c.material : '').slice(0, 300),
+              color: (typeof c.color === 'string' ? c.color : '').slice(0, 300),
+              process: (typeof c.process === 'string' ? c.process : '').slice(0, 300),
+              qty: (typeof c.qty === 'string' || typeof c.qty === 'number' ? String(c.qty) : '').slice(0, 300),
+              supplier: (typeof c.supplier === 'string' ? c.supplier : '').slice(0, 300)
+            });
+          }
+          examples.push({
+            savedAt: (typeof ex.savedAt === 'string' ? ex.savedAt : '').slice(0, 40),
+            cards: cleanCards
+          });
+        }
+
+        cleanProfiles.push({
+          id,
+          name,
+          prefixes: prefixes.length ? prefixes : [name],
+          sheetTab,
+          isBuiltIn: Boolean(p.isBuiltIn),
+          slots,
+          examples
+        });
+      }
+      return cleanProfiles.length > 0 ? cleanProfiles : null;
+    }
+
     function loadSavedSuppliers() {
       try {
         const raw = localStorage.getItem(SUPPLIER_STORAGE_KEY);
         if (!raw) return [...DEFAULT_SUPPLIERS];
         const parsed = JSON.parse(raw);
-        const merged = Array.from(new Set([...DEFAULT_SUPPLIERS, ...(Array.isArray(parsed) ? parsed : [])]))
-          .map(s => String(s || '').trim().toUpperCase())
-          .filter(Boolean);
-        return merged.length ? merged : [...DEFAULT_SUPPLIERS];
+        return sanitizeSuppliersList(parsed);
       } catch (e) {
         return [...DEFAULT_SUPPLIERS];
       }
@@ -862,8 +970,7 @@
         const raw = localStorage.getItem(MODEL_PROFILES_STORAGE_KEY);
         if (!raw) return JSON.parse(JSON.stringify(DEFAULT_MODEL_PROFILES));
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        return JSON.parse(JSON.stringify(DEFAULT_MODEL_PROFILES));
+        return sanitizeModelProfiles(parsed) || JSON.parse(JSON.stringify(DEFAULT_MODEL_PROFILES));
       } catch (e) {
         return JSON.parse(JSON.stringify(DEFAULT_MODEL_PROFILES));
       }
@@ -966,12 +1073,13 @@
             return;
           }
           const data = doc.data();
-          if (!data || !Array.isArray(data.profiles) || data.profiles.length === 0) return;
+          const sanitized = sanitizeModelProfiles(data?.profiles);
+          if (!sanitized) return;
 
           const isOwnWrite = data.updatedAt && data.updatedAt === lastLocalProfilesWriteTs;
           isApplyingRemoteSync = true;
           try {
-            appState.modelProfiles = data.profiles;
+            appState.modelProfiles = sanitized;
             try {
               localStorage.setItem(MODEL_PROFILES_STORAGE_KEY, JSON.stringify(appState.modelProfiles));
             } catch (e) { /* ignore */ }
@@ -1010,16 +1118,13 @@
           const isOwnWrite = data.updatedAt && data.updatedAt === lastLocalSuppliersWriteTs;
           isApplyingRemoteSync = true;
           try {
-            const merged = Array.from(new Set([...DEFAULT_SUPPLIERS, ...data.list]))
-              .map(s => String(s || '').trim().toUpperCase())
-              .filter(Boolean);
-            appState.suppliers = merged.length ? merged : [...DEFAULT_SUPPLIERS];
+            appState.suppliers = sanitizeSuppliersList(data.list);
             try {
               localStorage.setItem(SUPPLIER_STORAGE_KEY, JSON.stringify(appState.suppliers));
             } catch (e) { /* ignore */ }
 
-            if (!isOwnWrite && typeof renderSupplierList === 'function') {
-              renderSupplierList();
+            if (!isOwnWrite && typeof renderSupplierListModal === 'function') {
+              renderSupplierListModal();
             }
           } finally {
             isApplyingRemoteSync = false;
@@ -1354,13 +1459,14 @@
       reader.onload = () => {
         try {
           const parsed = JSON.parse(reader.result);
-          const importedProfiles = Array.isArray(parsed) ? parsed : parsed.modelProfiles;
-          if (!Array.isArray(importedProfiles) || !importedProfiles.length) {
-            throw new Error('Invalid JSON structure');
+          const importedProfiles = Array.isArray(parsed) ? parsed : parsed?.modelProfiles;
+          const sanitizedProfiles = sanitizeModelProfiles(importedProfiles);
+          if (!sanitizedProfiles) {
+            throw new Error('Invalid model profile JSON structure');
           }
-          appState.modelProfiles = importedProfiles;
-          if (Array.isArray(parsed.suppliers)) {
-            appState.suppliers = Array.from(new Set([...DEFAULT_SUPPLIERS, ...parsed.suppliers]));
+          appState.modelProfiles = sanitizedProfiles;
+          if (parsed && Array.isArray(parsed.suppliers)) {
+            appState.suppliers = sanitizeSuppliersList(parsed.suppliers);
             saveSuppliersToStorage(appState.suppliers);
           }
           appState.activeModelId = appState.modelProfiles[0].id;
@@ -1368,7 +1474,7 @@
           saveModelProfilesToStorage(appState.modelProfiles);
           populateModelProfileModal();
           syncModelProfileSelectors();
-          showToast(`Imported ${importedProfiles.length} model profile(s)!`, 'success');
+          showToast(`Imported ${sanitizedProfiles.length} model profile(s)!`, 'success');
         } catch (err) {
           showToast('Failed to import JSON: ' + err.message, 'error');
         }
@@ -1392,27 +1498,44 @@
       activeSupplierCallback = onSelect;
 
       const currentVal = (inputEl.value || '').trim().toUpperCase();
-      const itemsHtml = appState.suppliers.map(sup => {
-        const isSelected = sup === currentVal;
-        return `
-          <button type="button"
-            onclick="selectSupplierFromDropdown('${escapeHtml(sup).replace(/'/g, "\\'")}')"
-            class="w-full text-left px-3 py-1.5 flex items-center justify-between hover:bg-indigo-50 text-slate-800 font-bold uppercase cursor-pointer ${isSelected ? 'bg-indigo-50 text-indigo-700' : ''}">
-            <span>${escapeHtml(sup)}</span>
-            ${isSelected ? '<span class="text-indigo-600 text-[10px]">✓</span>' : ''}
-          </button>
-        `;
-      }).join('');
+      const listWrap = document.createElement('div');
+      listWrap.className = 'max-h-48 overflow-y-auto';
 
-      menu.innerHTML = `
-        <div class="max-h-48 overflow-y-auto">${itemsHtml}</div>
-        <div class="border-t border-slate-100 mt-1 pt-1">
-          <button type="button" onclick="closeSupplierDropdown(); openSupplierModal();"
-            class="w-full text-left px-3 py-1.5 text-indigo-600 hover:bg-indigo-50 font-semibold flex items-center gap-1.5 cursor-pointer">
-            <span>+ Manage / Add Supplier...</span>
-          </button>
-        </div>
-      `;
+      appState.suppliers.forEach(sup => {
+        const isSelected = sup === currentVal;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `w-full text-left px-3 py-1.5 flex items-center justify-between hover:bg-indigo-50 text-slate-800 font-bold uppercase cursor-pointer ${isSelected ? 'bg-indigo-50 text-indigo-700' : ''}`;
+        btn.addEventListener('click', () => selectSupplierFromDropdown(sup));
+
+        const labelSpan = document.createElement('span');
+        labelSpan.textContent = sup;
+        btn.appendChild(labelSpan);
+
+        if (isSelected) {
+          const checkSpan = document.createElement('span');
+          checkSpan.className = 'text-indigo-600 text-[10px]';
+          checkSpan.textContent = '✓';
+          btn.appendChild(checkSpan);
+        }
+        listWrap.appendChild(btn);
+      });
+
+      const footerWrap = document.createElement('div');
+      footerWrap.className = 'border-t border-slate-100 mt-1 pt-1';
+      const manageBtn = document.createElement('button');
+      manageBtn.type = 'button';
+      manageBtn.className = 'w-full text-left px-3 py-1.5 text-indigo-600 hover:bg-indigo-50 font-semibold flex items-center gap-1.5 cursor-pointer';
+      manageBtn.addEventListener('click', () => {
+        closeSupplierDropdown();
+        openSupplierModal();
+      });
+      const manageSpan = document.createElement('span');
+      manageSpan.textContent = '+ Manage / Add Supplier...';
+      manageBtn.appendChild(manageSpan);
+      footerWrap.appendChild(manageBtn);
+
+      menu.replaceChildren(listWrap, footerWrap);
 
       const rect = inputEl.getBoundingClientRect();
       menu.classList.remove('hidden');
@@ -1461,18 +1584,32 @@
     function renderSupplierListModal() {
       const container = document.getElementById('supplierListContainer');
       if (!container) return;
-      container.innerHTML = appState.suppliers.map(sup => {
+      const rows = appState.suppliers.map(sup => {
         const isDefault = DEFAULT_SUPPLIERS.includes(sup);
-        return `
-          <div class="px-3 py-2 flex items-center justify-between text-xs">
-            <span class="font-bold text-slate-800 uppercase">${escapeHtml(sup)}</span>
-            ${isDefault
-              ? '<span class="text-[10px] text-slate-400 font-semibold">Built-in</span>'
-              : `<button type="button" onclick="removeCustomSupplier('${escapeHtml(sup).replace(/'/g, "\\'")}')" class="text-red-500 hover:text-red-700 font-semibold cursor-pointer">Remove</button>`
-            }
-          </div>
-        `;
-      }).join('');
+        const row = document.createElement('div');
+        row.className = 'px-3 py-2 flex items-center justify-between text-xs';
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'font-bold text-slate-800 uppercase';
+        nameSpan.textContent = sup;
+        row.appendChild(nameSpan);
+
+        if (isDefault) {
+          const badge = document.createElement('span');
+          badge.className = 'text-[10px] text-slate-400 font-semibold';
+          badge.textContent = 'Built-in';
+          row.appendChild(badge);
+        } else {
+          const rmBtn = document.createElement('button');
+          rmBtn.type = 'button';
+          rmBtn.className = 'text-red-500 hover:text-red-700 font-semibold cursor-pointer';
+          rmBtn.textContent = 'Remove';
+          rmBtn.addEventListener('click', () => removeCustomSupplier(sup));
+          row.appendChild(rmBtn);
+        }
+        return row;
+      });
+      container.replaceChildren(...rows);
     }
 
     function removeCustomSupplier(name) {
@@ -1485,9 +1622,13 @@
     document.getElementById('addSupplierForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const input = document.getElementById('newSupplierInput');
-      const val = input.value.trim().toUpperCase();
+      const val = input.value.trim().toUpperCase().slice(0, 80);
       if (!val) return;
       if (!appState.suppliers.includes(val)) {
+        if (appState.suppliers.length >= 200) {
+          showToast('Supplier limit (200) reached.', 'warning');
+          return;
+        }
         appState.suppliers.push(val);
         saveSuppliersToStorage(appState.suppliers);
         showToast(`Added supplier: ${val}`, 'success');
@@ -1743,6 +1884,10 @@
 
       for (let fIdx = 0; fIdx < files.length; fIdx++) {
         const file = files[fIdx];
+        if (file.size > MAX_PDF_BYTES) {
+          showToast(`${file.name} exceeds the 50 MB PDF size limit.`, 'error');
+          continue;
+        }
         const basePct = Math.round((fIdx / files.length) * 100);
         setExtractionProgress(Math.max(5, basePct), `Reading ${file.name} (${fIdx + 1}/${files.length})...`, 'loading');
         setUploadBanner(`Extracting text & rendering preview pages for ${file.name} locally...`, 'info', false);
@@ -1758,10 +1903,14 @@
 
           const allLines = [];
           const totalPages = pdf.numPages;
+          const scanPages = Math.min(totalPages, MAX_PDF_PAGES);
+          if (totalPages > MAX_PDF_PAGES) {
+            showToast(`${file.name} has ${totalPages} pages; scanning first ${MAX_PDF_PAGES} pages.`, 'warning');
+          }
 
-          for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-            const pagePct = basePct + Math.round(((pageNum / totalPages) * 0.85) * (100 / files.length));
-            setExtractionProgress(pagePct, `${file.name} — Scanning page ${pageNum}/${totalPages}...`, 'loading');
+          for (let pageNum = 1; pageNum <= scanPages; pageNum++) {
+            const pagePct = basePct + Math.round(((pageNum / scanPages) * 0.85) * (100 / files.length));
+            setExtractionProgress(pagePct, `${file.name} — Scanning page ${pageNum}/${scanPages}...`, 'loading');
 
             const page = await pdf.getPage(pageNum);
             const textContent = await page.getTextContent();
@@ -2089,6 +2238,28 @@
       showToast(`Saved block as reusable template in "${profile.name}" profile!`, 'success');
     }
 
+    function readValidatedArtworkFile(file, onLoaded) {
+      if (!file) return;
+      const mime = (file.type || '').toLowerCase();
+      if (!ALLOWED_ARTWORK_MIME_TYPES.has(mime)) {
+        showToast('Only PNG, JPEG, WEBP, or GIF artwork images are supported.', 'warning');
+        return;
+      }
+      if (file.size > MAX_ARTWORK_BYTES) {
+        showToast('Artwork image exceeds 10 MB limit.', 'warning');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (!isSafeArtworkDataUrl(reader.result)) {
+          showToast('Invalid or unsupported artwork image format.', 'error');
+          return;
+        }
+        onLoaded(reader.result);
+      };
+      reader.readAsDataURL(file);
+    }
+
     function handleArtworkPaste(e, artIdx, cardIdx) {
       const items = e.clipboardData?.items;
       if (!items) return;
@@ -2096,13 +2267,12 @@
         if (item.type && item.type.startsWith('image/')) {
           e.preventDefault();
           const blob = item.getAsFile();
-          const reader = new FileReader();
-          reader.onload = () => {
-            appState.articles[artIdx].cards[cardIdx].artwork = reader.result;
+          readValidatedArtworkFile(blob, (dataUrl) => {
+            if (!appState.articles[artIdx]?.cards?.[cardIdx]) return;
+            appState.articles[artIdx].cards[cardIdx].artwork = dataUrl;
             renderSheet();
             showToast('Pasted artwork image into Row 11!', 'success');
-          };
-          reader.readAsDataURL(blob);
+          });
           return;
         }
       }
@@ -2114,29 +2284,27 @@
       e.currentTarget.classList.remove('drag-active');
       const file = e.dataTransfer?.files?.[0];
       if (!file || !file.type.startsWith('image/')) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        appState.articles[artIdx].cards[cardIdx].artwork = reader.result;
+      readValidatedArtworkFile(file, (dataUrl) => {
+        if (!appState.articles[artIdx]?.cards?.[cardIdx]) return;
+        appState.articles[artIdx].cards[cardIdx].artwork = dataUrl;
         renderSheet();
         showToast('Dropped artwork image into Row 11!', 'success');
-      };
-      reader.readAsDataURL(file);
+      });
     }
 
     function triggerArtworkFileUpload(artIdx, cardIdx) {
       const inp = document.createElement('input');
       inp.type = 'file';
-      inp.accept = 'image/*';
+      inp.accept = 'image/png,image/jpeg,image/webp,image/gif';
       inp.onchange = (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-          appState.articles[artIdx].cards[cardIdx].artwork = reader.result;
+        readValidatedArtworkFile(file, (dataUrl) => {
+          if (!appState.articles[artIdx]?.cards?.[cardIdx]) return;
+          appState.articles[artIdx].cards[cardIdx].artwork = dataUrl;
           renderSheet();
           showToast('Uploaded artwork image!', 'success');
-        };
-        reader.readAsDataURL(file);
+        });
       };
       inp.click();
     }
@@ -2246,7 +2414,7 @@
 
         // Row 11: Artwork Paste / Drop / Crop Boxes
         const artworkRow = cards.map((card, cIdx) => {
-          const hasImg = !!card.artwork;
+          const hasImg = isSafeArtworkDataUrl(card.artwork);
           return `
             <td colspan="2" class="bg-white p-1.5 align-middle">
               <div tabindex="0"
@@ -2256,7 +2424,7 @@
                 ondrop="handleArtworkDrop(event, ${artIdx}, ${cIdx})"
                 class="artwork-paste-box relative h-32 rounded-lg border border-dashed border-slate-300 flex flex-col items-center justify-center p-1.5 text-center group overflow-hidden">
                 ${hasImg ? `
-                  <img src="${card.artwork}" alt="Artwork" class="max-h-full max-w-full object-contain pointer-events-none" />
+                  <img src="${escapeHtml(card.artwork)}" alt="Artwork" class="max-h-full max-w-full object-contain pointer-events-none" />
                   <div class="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition flex items-center gap-1 bg-white/95 rounded-lg p-0.5 shadow-sm border border-slate-200">
                     ${appState.renderedPages.length ? `<button type="button" onclick="openCropModal(${artIdx}, ${cIdx})" class="px-1.5 py-0.5 text-[10px] font-bold bg-slate-800 text-white rounded cursor-pointer">Crop</button>` : ''}
                     <button type="button" onclick="triggerArtworkFileUpload(${artIdx}, ${cIdx})" class="px-1.5 py-0.5 text-[10px] font-bold bg-blue-600 text-white rounded cursor-pointer">Change</button>
@@ -2589,7 +2757,7 @@
 
           const rowArt = `
             <tr class="ep-row-art">
-              ${cards.map(c => `<td colspan="2">${c.artwork ? `<img src="${c.artwork}" alt="Artwork" />` : ''}</td>`).join('')}
+              ${cards.map(c => `<td colspan="2">${isSafeArtworkDataUrl(c.artwork) ? `<img src="${escapeHtml(c.artwork)}" alt="Artwork" />` : ''}</td>`).join('')}
             </tr>
           `;
 
@@ -2642,7 +2810,10 @@
 
       try {
         const workbook = new ExcelJS.Workbook();
-        const tabName = (document.getElementById('sheetNameInput').value || 'SUBCONT').slice(0, 31);
+        const tabName = (document.getElementById('sheetNameInput').value || 'SUBCONT')
+          .replace(/[\\/*?:[\]]/g, ' ')
+          .trim()
+          .slice(0, 31) || 'SUBCONT';
         const teamName = (document.getElementById('teamNameInput').value || 'WATI TEAM').toUpperCase();
         const ws = workbook.addWorksheet(tabName, {
           pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
@@ -2739,7 +2910,9 @@
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        let fileName = (document.getElementById('fileNameInput').value || 'SUBCONT_SHEET.xlsx').trim();
+        let fileName = (document.getElementById('fileNameInput').value || 'SUBCONT_SHEET.xlsx')
+          .replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+          .trim() || 'SUBCONT_SHEET.xlsx';
         if (!fileName.toLowerCase().endsWith('.xlsx')) fileName += '.xlsx';
         a.href = url;
         a.download = fileName;
@@ -2762,16 +2935,45 @@
       btn.innerHTML = '<span>Bundling Offline App...</span>';
 
       try {
-        let htmlDoc = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+        const docClone = document.documentElement.cloneNode(true);
+        const cloneBtn = docClone.querySelector('#downloadOfflineAppBtn');
+        if (cloneBtn) {
+          cloneBtn.disabled = false;
+          cloneBtn.innerHTML = originalHtml;
+        }
+        const cloneSheet = docClone.querySelector('#sheetContainer');
+        if (cloneSheet) { cloneSheet.innerHTML = ''; cloneSheet.classList.add('hidden'); }
+        const cloneEmpty = docClone.querySelector('#emptyState');
+        if (cloneEmpty) cloneEmpty.classList.remove('hidden');
+        const clonePdfGrid = docClone.querySelector('#pdfPagesGrid');
+        if (clonePdfGrid) clonePdfGrid.innerHTML = '';
+        const clonePdfSec = docClone.querySelector('#pdfReferenceSection');
+        if (clonePdfSec) clonePdfSec.classList.add('hidden');
+        const cloneUploaded = docClone.querySelector('#uploadedFilesBar');
+        if (cloneUploaded) cloneUploaded.innerHTML = '';
+        const cloneConsole = docClone.querySelector('#uploadConsole');
+        if (cloneConsole) cloneConsole.classList.add('hidden');
+        const clonePrint = docClone.querySelector('#print-exact-sheet');
+        if (clonePrint) clonePrint.innerHTML = '';
+        const cloneToasts = docClone.querySelector('#toastContainer');
+        if (cloneToasts) cloneToasts.innerHTML = '';
+        const cloneSupMenu = docClone.querySelector('#supplierDropdownMenu');
+        if (cloneSupMenu) { cloneSupMenu.innerHTML = ''; cloneSupMenu.classList.add('hidden'); }
+        const cloneDropOverlay = docClone.querySelector('#globalPdfDropOverlay');
+        if (cloneDropOverlay) cloneDropOverlay.remove();
+        const cloneStats = docClone.querySelector('#summaryStats');
+        if (cloneStats) cloneStats.textContent = '0 Article Blocks · 0 Component Cards';
+
+        let htmlDoc = '<!DOCTYPE html>\n' + docClone.outerHTML;
         const closeScript = '<' + '/script>';
         const scriptCloseRe = new RegExp('<\\/script>', 'gi');
 
-        // Bake current Model Profiles & Suppliers directly into localStorage bootstrap
+        // Bake current Model Profiles & Suppliers directly into localStorage bootstrap (XSS-safe JSON escaping)
         const bakedStateScript =
           '<script>' +
           'try {' +
-          `localStorage.setItem(${JSON.stringify(MODEL_PROFILES_STORAGE_KEY)}, ${JSON.stringify(JSON.stringify(appState.modelProfiles))});` +
-          `localStorage.setItem(${JSON.stringify(SUPPLIER_STORAGE_KEY)}, ${JSON.stringify(JSON.stringify(appState.suppliers))});` +
+          `localStorage.setItem(${safeInlineJson(MODEL_PROFILES_STORAGE_KEY)}, ${safeInlineJson(JSON.stringify(appState.modelProfiles))});` +
+          `localStorage.setItem(${safeInlineJson(SUPPLIER_STORAGE_KEY)}, ${safeInlineJson(JSON.stringify(appState.suppliers))});` +
           '} catch(e) {}' +
           closeScript;
 
@@ -2786,15 +2988,15 @@
             const resp = await fetch(src);
             if (resp.ok) {
               const code = (await resp.text()).replace(scriptCloseRe, '<\\/script>');
-              const tagRe = new RegExp(`<script[^>]+src=["']${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*><\\/script>`, 'i');
-              htmlDoc = htmlDoc.replace(tagRe, `<script>${code}${closeScript}`);
+              const tagRe = new RegExp(`<script\\b[^>]*\\bsrc=["']${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*><\\/script>`, 'i');
+              htmlDoc = htmlDoc.replace(tagRe, () => `<script>${code}${closeScript}`);
             }
           } catch (e) {
             // Keep CDN tag if offline during bundle creation
           }
         }
 
-        htmlDoc = htmlDoc.replace('<head>', `<head>\n${bakedStateScript}`);
+        htmlDoc = htmlDoc.replace('<head>', () => `<head>\n${bakedStateScript}`);
 
         const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
         const url = URL.createObjectURL(blob);
