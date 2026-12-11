@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Footwear Techpack → Subcontract Excel Converter</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="./tailwind.css" />
   <!-- PDF.js for client-side PDF rendering & spatial text extraction -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"
     integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e"
@@ -1022,7 +1022,7 @@
     }
 
     function syncModelProfilesToCloud(profiles) {
-      if (!firestoreDb || isApplyingRemoteSync) return;
+      if (window.__OFFLINE_BUNDLE_MODE__ || !firestoreDb || isApplyingRemoteSync) return;
       const now = Date.now();
       lastLocalProfilesWriteTs = now;
       setCloudSyncStatus('saving', 'Sync: Saving...');
@@ -1038,7 +1038,7 @@
     }
 
     function syncSuppliersToCloud(list) {
-      if (!firestoreDb || isApplyingRemoteSync) return;
+      if (window.__OFFLINE_BUNDLE_MODE__ || !firestoreDb || isApplyingRemoteSync) return;
       const now = Date.now();
       lastLocalSuppliersWriteTs = now;
       setCloudSyncStatus('saving', 'Sync: Saving...');
@@ -1054,6 +1054,10 @@
     }
 
     function initCloudSync() {
+      if (window.__OFFLINE_BUNDLE_MODE__) {
+        setCloudSyncStatus('offline', 'Offline Bundle (Local)');
+        return;
+      }
       if (!window.firebase || !firebase.firestore) {
         setCloudSyncStatus('offline', 'Sync: Offline (Local)');
         return;
@@ -2964,6 +2968,32 @@
         const cloneStats = docClone.querySelector('#summaryStats');
         if (cloneStats) cloneStats.textContent = '0 Article Blocks · 0 Component Cards';
 
+        // Strip Firebase SDKs so offline bundles cannot read/overwrite live team Firestore
+        docClone.querySelectorAll('script[src*="gstatic.com/firebasejs"]').forEach(el => el.remove());
+        const cloneSyncBadge = docClone.querySelector('#cloudSyncBadge');
+        const cloneSyncDot = docClone.querySelector('#cloudSyncDot');
+        const cloneSyncText = docClone.querySelector('#cloudSyncText');
+        if (cloneSyncBadge) cloneSyncBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-slate-800 text-slate-400 border border-slate-700 rounded-full';
+        if (cloneSyncDot) cloneSyncDot.className = 'w-1.5 h-1.5 rounded-full bg-slate-500';
+        if (cloneSyncText) cloneSyncText.textContent = 'Offline Bundle (Local)';
+
+        // Inline pre-built Tailwind CSS so offline bundles keep full styling without internet
+        const twLink = docClone.querySelector('link[href="./tailwind.css"]');
+        if (twLink) {
+          try {
+            const cssResp = await fetch('./tailwind.css');
+            if (cssResp.ok) {
+              const cssText = (await cssResp.text()).replace(/<\/style>/gi, '<\\/style>');
+              const styleEl = document.createElement('style');
+              styleEl.id = 'tailwind-offline-css';
+              styleEl.textContent = cssText;
+              twLink.replaceWith(styleEl);
+            }
+          } catch (e) {
+            // Keep link tag if local fetch fails
+          }
+        }
+
         let htmlDoc = '<!DOCTYPE html>\n' + docClone.outerHTML;
         const closeScript = '<' + '/script>';
         const scriptCloseRe = new RegExp('<\\/script>', 'gi');
@@ -2971,16 +3001,18 @@
         // Bake current Model Profiles & Suppliers directly into localStorage bootstrap (XSS-safe JSON escaping)
         const bakedStateScript =
           '<script>' +
+          'window.__OFFLINE_BUNDLE_MODE__ = true;' +
           'try {' +
           `localStorage.setItem(${safeInlineJson(MODEL_PROFILES_STORAGE_KEY)}, ${safeInlineJson(JSON.stringify(appState.modelProfiles))});` +
           `localStorage.setItem(${safeInlineJson(SUPPLIER_STORAGE_KEY)}, ${safeInlineJson(JSON.stringify(appState.suppliers))});` +
           '} catch(e) {}' +
           closeScript;
 
-        // Attempt to inline PDF.js and ExcelJS for true air-gapped offline execution
+        // Attempt to inline PDF.js, ExcelJS, and Lucide for true air-gapped offline execution
         const cdnScripts = [
           'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
-          'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'
+          'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js',
+          'https://unpkg.com/lucide@1.89.0/dist/umd/lucide.min.js'
         ];
 
         for (const src of cdnScripts) {

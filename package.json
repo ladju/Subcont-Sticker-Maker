@@ -1,0 +1,10 @@
+{
+  "name": "subcont-sticker-maker",
+  "private": true,
+  "scripts": {
+    "build:css": "tailwindcss -i ./src/tailwind.input.css -o ./public/tailwind.css --minify"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}
