@@ -186,15 +186,15 @@
         background-color: #000000 !important;
         color: #ffffff !important;
         font-weight: 700;
-        font-size: 6pt;
+        font-size: 5.8pt;
         text-align: center;
-        height: 8.5pt;
+        height: 7.5pt;
         letter-spacing: 0.02em;
         border-color: #000000;
       }
 
       .exact-print-block-table.ep-dense .ep-row-team th {
-        font-size: 5.2pt;
+        font-size: 5pt;
       }
 
       .exact-print-block-table .ep-lbl {
@@ -232,19 +232,19 @@
       }
 
       .exact-print-block-table .ep-row-std td {
-        height: 8.5pt;
+        height: 7.4pt;
       }
 
       .exact-print-block-table .ep-row-mat td {
-        height: 19pt;
+        height: 15.5pt;
       }
 
       .exact-print-block-table .ep-row-col td {
-        height: 17pt;
+        height: 14pt;
       }
 
       .exact-print-block-table .ep-row-art td {
-        height: 48pt;
+        height: 39pt;
         padding: 1.5px;
         text-align: center;
         vertical-align: middle;
@@ -253,7 +253,7 @@
 
       .exact-print-block-table .ep-row-art img {
         max-width: 96%;
-        max-height: 45pt;
+        max-height: 36pt;
         width: auto;
         height: auto;
         object-fit: contain;
@@ -310,7 +310,7 @@
         <button type="button" id="loadSampleBtn"
           class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
           <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>
-          <span>Load 4-Block Sample</span>
+          <span>Load 5-Block Sample</span>
         </button>
 
         <button type="button" id="addBlankArticleBtn"
@@ -456,7 +456,7 @@
 
         <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
           <span id="summaryStats">0 Article Blocks · 0 Component Cards</span>
-          <span class="text-emerald-600 font-semibold">● Exact A4 4-Block Matrix Ready</span>
+          <span class="text-emerald-600 font-semibold">● Exact A4 5-Block Matrix Ready</span>
         </div>
       </div>
     </div>
@@ -490,7 +490,7 @@
         </div>
         <h3 class="text-sm font-bold text-slate-800">No Techpack Articles Loaded Yet</h3>
         <p class="text-xs text-slate-500 max-w-md mx-auto mt-1">
-          Select or drop one or more New Balance PDF techpacks above (runs 100% locally &amp; offline with your Model Rules — no internet or API key required), or click <strong>Load 4-Block Sample</strong>.
+          Select or drop one or more New Balance PDF techpacks above (runs 100% locally &amp; offline with your Model Rules — no internet or API key required), or click <strong>Load 5-Block Sample</strong>.
         </p>
         <div class="mt-4 flex flex-wrap justify-center gap-2">
           <label for="pdfFileInput"
@@ -501,7 +501,7 @@
           <button type="button" onclick="document.getElementById('loadSampleBtn').click()"
             class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer">
             <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-500"></i>
-            <span>Load 4-Block Sample</span>
+            <span>Load 5-Block Sample</span>
           </button>
         </div>
       </div>
@@ -1960,7 +1960,7 @@
       const statsEl = document.getElementById('summaryStats');
       const totalBlocks = appState.articles.length;
       const totalCards = appState.articles.reduce((sum, a) => sum + (a.cards?.length || 0), 0);
-      const totalPages = Math.max(0, Math.ceil(totalBlocks / 4));
+      const totalPages = Math.max(0, Math.ceil(totalBlocks / 5));
       statsEl.textContent = `${totalBlocks} Article Block(s) · ${totalCards} Component Card(s)${totalPages ? ` · ${totalPages} A4 Page(s)` : ''}`;
     }
 
@@ -2167,9 +2167,9 @@
       let html = '';
 
       appState.articles.forEach((art, artIdx) => {
-        // Insert A4 Page Break divider before block 5, 9, 13...
-        if (artIdx > 0 && artIdx % 4 === 0) {
-          const nextPage = Math.floor(artIdx / 4) + 1;
+        // Insert A4 Page Break divider before block 6, 11, 16... (5 blocks per A4 page)
+        if (artIdx > 0 && artIdx % 5 === 0) {
+          const nextPage = Math.floor(artIdx / 5) + 1;
           html += `
             <div class="flex items-center gap-3 py-1 select-none">
               <div class="flex-1 h-px bg-blue-300 border-t border-dashed border-blue-400"></div>
@@ -2181,8 +2181,8 @@
           `;
         }
 
-        const pageNum = Math.floor(artIdx / 4) + 1;
-        const slotNum = (artIdx % 4) + 1;
+        const pageNum = Math.floor(artIdx / 5) + 1;
+        const slotNum = (artIdx % 5) + 1;
         const cards = art.cards || [];
         const totalCols = cards.length * 2;
         const minTableWidth = Math.max(1180, cards.length * 245);
@@ -2291,7 +2291,7 @@
             <div class="px-3 py-2 bg-slate-800 text-white flex flex-wrap items-center justify-between gap-2 text-xs">
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="px-2 py-0.5 rounded bg-blue-600 text-[10px] font-extrabold uppercase">
-                  Page ${pageNum} · Slot ${slotNum}/4
+                  Page ${pageNum} · Slot ${slotNum}/5
                 </span>
                 <span class="font-bold">${escapeHtml(art.cards[0]?.article || 'ARTICLE')}</span>
                 <span class="text-slate-400 text-[11px]">(${cards.length} components${art.sourceFile ? ` · ${escapeHtml(art.sourceFile)}` : ''})</span>
@@ -2539,7 +2539,8 @@
         { code: 'G9060AGA', size: 'GRADE SCHOOL (3.5-7)', colorMain: 'SEA SALT / RAIN CLOUD', colorAccent: 'TIMBERWOLF' },
         { code: 'P9060AGA', size: 'PRE SCHOOL (10.5-3)', colorMain: 'SEA SALT / RAIN CLOUD', colorAccent: 'TIMBERWOLF' },
         { code: 'I9060AGA', size: 'INFANT (2-10)', colorMain: 'SEA SALT / RAIN CLOUD', colorAccent: 'TIMBERWOLF' },
-        { code: 'U9060BLK', size: 'ADULT (4-13)', colorMain: 'BLACK / CASTLEROCK', colorAccent: 'SILVER METALLIC' }
+        { code: 'U9060BLK', size: 'ADULT (4-13)', colorMain: 'BLACK / CASTLEROCK', colorAccent: 'SILVER METALLIC' },
+        { code: 'U9060GRY', size: 'ADULT (4-13)', colorMain: 'GREY MATTER / HARBOR GREY', colorAccent: 'CASTLEROCK' }
       ];
       appState.articles = samples.map((s, i) => ({
         id: 'sample_' + Date.now() + '_' + i,
@@ -2554,19 +2555,19 @@
         ]
       }));
       renderSheet();
-      showToast('Loaded 4-Block Sample Sheet (1 full A4 Page)!', 'success');
+      showToast('Loaded 5-Block Sample Sheet (1 full A4 Page)!', 'success');
     });
 
     // =========================================================================
-    // 10. DIRECT A4 PRINT SHEET BUILDER (4 BLOCKS PER PAGE, DYNAMIC COLUMNS)
+    // 10. DIRECT A4 PRINT SHEET BUILDER (5 BLOCKS PER PAGE, DYNAMIC COLUMNS)
     // =========================================================================
     function buildExactPrintSheet() {
       const container = document.getElementById('print-exact-sheet');
       const teamName = (document.getElementById('teamNameInput').value || 'WATI TEAM').toUpperCase();
       container.innerHTML = '';
 
-      for (let i = 0; i < appState.articles.length; i += 4) {
-        const chunk = appState.articles.slice(i, i + 4);
+      for (let i = 0; i < appState.articles.length; i += 5) {
+        const chunk = appState.articles.slice(i, i + 5);
         const pageDiv = document.createElement('div');
         pageDiv.className = 'exact-print-page';
 
