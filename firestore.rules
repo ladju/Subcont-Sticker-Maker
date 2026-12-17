@@ -82,6 +82,93 @@ service cloud.firestore {
     }
 
     // ===============================================================
+    // Shared Data (used by all apps; see DATA.md)
+    // ===============================================================
+    //
+    // admins/{uid}          Empty document per admin, created by hand in the
+    //                       Firebase console (document ID = the user's Auth UID).
+    // coloro_colors/{id}    COLORO colour library. Anyone can read; admins write.
+    // staff/{id}            Staff list. Admins only (contains names).
+    // borrow_log/{id}       Borrow/return history. Admins only; add-only.
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return isStr(val, maxLen) && val.size() > 0;
+    }
+
+    function isOptionalStr(data, key, maxLen) {
+      return !(key in data) || isStr(data[key], maxLen);
+    }
+
+    function isValidColor(data) {
+      return data.keys().hasOnly(['code', 'drawerLocation', 'season', 'nfcUid', 'lastUpdated', 'updatedAt']) &&
+             data.keys().hasAll(['code', 'drawerLocation', 'season', 'updatedAt']) &&
+             isNonEmptyStr(data.code, 40) &&
+             isStr(data.drawerLocation, 120) &&
+             isStr(data.season, 20) &&
+             isOptionalStr(data, 'nfcUid', 64) &&
+             isOptionalStr(data, 'lastUpdated', 40) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidStaff(data) {
+      return data.keys().hasOnly(['name', 'department', 'nfcUid', 'updatedAt']) &&
+             data.keys().hasAll(['name', 'updatedAt']) &&
+             isNonEmptyStr(data.name, 120) &&
+             isOptionalStr(data, 'department', 120) &&
+             isOptionalStr(data, 'nfcUid', 64) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidBorrowEntry(data) {
+      return data.keys().hasOnly(['timestamp', 'timestampText', 'action', 'code', 'person', 'drawerLocation', 'createdAt']) &&
+             data.keys().hasAll(['timestamp', 'action', 'code', 'person', 'createdAt']) &&
+             (data.timestamp is timestamp || data.timestamp == null) &&
+             isOptionalStr(data, 'timestampText', 40) &&
+             data.action in ['BORROW', 'RETURN'] &&
+             isNonEmptyStr(data.code, 40) &&
+             isNonEmptyStr(data.person, 120) &&
+             isOptionalStr(data, 'drawerLocation', 120) &&
+             data.createdAt is timestamp;
+    }
+
+    match /admins/{uid} {
+      // A signed-in user may check whether they are an admin; nobody can grant it from an app.
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    match /coloro_colors/{colorId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidColor(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /staff/{staffId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidStaff(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /borrow_log/{entryId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidBorrowEntry(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // ===============================================================
     // Default Deny
     // ===============================================================
 
