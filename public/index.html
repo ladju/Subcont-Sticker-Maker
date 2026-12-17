@@ -296,9 +296,6 @@
         <div>
           <div class="flex items-center gap-2 flex-wrap">
             <h1 class="text-base sm:text-lg font-bold tracking-tight">Techpack → Subcontract Converter</h1>
-            <span class="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full">
-              100% Free & Offline
-            </span>
             <span id="cloudSyncBadge"
               class="inline-flex items-center gap-1.5 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700 rounded-full"
               title="Real-time team sync for Model Rules and Custom Suppliers">
@@ -2026,7 +2023,7 @@
             </svg>
           </div>
           <p class="text-base font-extrabold text-slate-900">Drop PDF Techpack(s) Here</p>
-          <p class="text-xs text-slate-500 mt-1">Release to extract immediately (100% Free &amp; Offline)</p>
+          <p class="text-xs text-slate-500 mt-1">Release to extract immediately</p>
         </div>
       `;
       document.body.appendChild(overlay);
@@ -2527,7 +2524,7 @@
                   <tr>${buildFieldRow('STAGE/SEASON', 'stageSeason')}</tr>
                   <tr>${buildFieldRow('COMPONENT', 'component')}</tr>
                   <tr>${buildFieldRow('MATERIAL', 'material', true)}</tr>
-                  <tr>${buildFieldRow('COLOR', 'color', true)}</tr>
+                  <tr>${buildFieldRow('PROCESS COLOR', 'color', true)}</tr>
                   <tr>${buildFieldRow('PROCESS', 'process')}</tr>
                   <tr>${buildFieldRow('QTY', 'qty')}</tr>
                   <tr>${supplierRow}</tr>
@@ -2800,7 +2797,7 @@
               ${buildRow('STAGE/SEASON', 'stageSeason')}
               ${buildRow('COMPONENT', 'component')}
               ${buildRow('MATERIAL', 'material', 'ep-row-mat', 'ep-val ep-val-sm')}
-              ${buildRow('COLOR', 'color', 'ep-row-col', 'ep-val ep-val-sm')}
+              ${buildRow('PROCESS COLOR', 'color', 'ep-row-col', 'ep-val ep-val-sm')}
               ${buildRow('PROCESS', 'process')}
               ${buildRow('QTY', 'qty')}
               ${buildRow('SUPPLIER', 'supplier')}
@@ -2902,7 +2899,7 @@
             { label: 'STAGE/SEASON', key: 'stageSeason', height: 16 },
             { label: 'COMPONENT', key: 'component', height: 16 },
             { label: 'MATERIAL', key: 'material', height: 32 },
-            { label: 'COLOR', key: 'color', height: 28 },
+            { label: 'PROCESS COLOR', key: 'color', height: 28 },
             { label: 'PROCESS', key: 'process', height: 16 },
             { label: 'QTY', key: 'qty', height: 16 },
             { label: 'SUPPLIER', key: 'supplier', height: 16 }
