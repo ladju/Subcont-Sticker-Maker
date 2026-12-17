@@ -231,6 +231,10 @@
         font-size: 4.8pt;
       }
 
+      .exact-print-block-table .ep-val {
+        white-space: pre-line;
+      }
+
       .exact-print-block-table .ep-val-sm {
         font-size: 5pt;
         line-height: 1.03;
@@ -2331,6 +2335,12 @@
       renderSheet();
     }
 
+    // Grow a multi-line cell (MATERIAL, PROCESS COLOR) so every line is visible
+    function autoSizeTextarea(el) {
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    }
+
     function renderSheet() {
       const emptyEl = document.getElementById('emptyState');
       const container = document.getElementById('sheetContainer');
@@ -2537,6 +2547,7 @@
       });
 
       container.innerHTML = html;
+      container.querySelectorAll('textarea.excel-cell-input').forEach(autoSizeTextarea);
       refreshIcons();
     }
 
@@ -2907,7 +2918,10 @@
 
           fields.forEach((f, fOffset) => {
             const rNum = blockStartRow + 1 + fOffset;
-            ws.getRow(rNum).height = f.height;
+            // Taller row when a cell has several lines (e.g. 2-3 process colours)
+            const lineCount = Math.max(1, ...cards.map(card => String(card[f.key] || '').split('\n')
+              .reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 24)), 0)));
+            ws.getRow(rNum).height = Math.max(f.height, lineCount * 12 + 4);
             cards.forEach((card, cIdx) => {
               const lblCell = ws.getCell(rNum, cIdx * 2 + 1);
               const valCell = ws.getCell(rNum, cIdx * 2 + 2);
@@ -3360,6 +3374,7 @@
 
       const sheet = document.getElementById('sheetContainer');
       sheet.addEventListener('input', (e) => {
+        if (e.target.matches('textarea.excel-cell-input')) autoSizeTextarea(e.target);
         if (isColorCell(e.target)) showColorSuggestions(e.target);
       });
       sheet.addEventListener('keydown', (e) => {
@@ -3384,6 +3399,7 @@
         if (corrected !== e.target.value) {
           e.target.value = corrected;
           commitColorCell(e.target);
+          autoSizeTextarea(e.target);
         }
       });
       window.addEventListener('scroll', hideColorSuggestions, true);
