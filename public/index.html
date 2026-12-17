@@ -709,6 +709,12 @@
             <input type="text" id="profileSheetTabInput" placeholder="e.g. KIDS 204L"
               class="w-full px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 uppercase outline-none focus:border-indigo-500" />
           </div>
+          <div class="sm:col-span-3">
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Sizes (comma-separated · first one is the default)</label>
+            <input type="text" id="profileSizesInput" placeholder="e.g. ADULT (4-13), GRADE SCHOOL (3.5-7), PRE SCHOOL (10.5-3)"
+              class="w-full px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 uppercase outline-none focus:border-indigo-500" />
+            <span class="text-[10px] text-slate-400">These sizes appear in the ▾ menu of the SIZE cell. Detected size (e.g. GS from a G-prefix article) is picked when it matches one of them.</span>
+          </div>
         </div>
 
         <!-- Dynamic Component Mapping Table (Supports 5, 6, or more columns!) -->
@@ -783,6 +789,7 @@
   <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none no-print"></div>
 
   <!-- Custom Supplier Popover Menu (Works reliably in all browsers & modals) -->
+  <div id="cellPickerMenu" class="hidden fixed z-[60] bg-white rounded-xl shadow-2xl border border-slate-200 py-1 text-xs no-print"></div>
   <div id="supplierDropdownMenu" class="hidden fixed z-[60] w-44 bg-white rounded-xl shadow-2xl border border-slate-200 py-1 text-xs no-print"></div>
 
   <script>
@@ -895,6 +902,18 @@
       return merged.length ? merged : [...DEFAULT_SUPPLIERS];
     }
 
+    // Model sizes: e.g. ["ADULT (4-13)", "GRADE SCHOOL (3.5-7)"]; the first one is the default
+    function sanitizeSizeList(raw) {
+      const list = Array.isArray(raw) ? raw : (typeof raw === 'string' ? raw.split(',') : []);
+      const out = [];
+      for (const v of list.slice(0, 20)) {
+        if (typeof v !== 'string' && typeof v !== 'number') continue;
+        const size = String(v).trim().toUpperCase().slice(0, 40);
+        if (size && !out.includes(size)) out.push(size);
+      }
+      return out;
+    }
+
     function sanitizeModelProfiles(rawProfiles) {
       if (!Array.isArray(rawProfiles) || rawProfiles.length === 0) return null;
       const cleanProfiles = [];
@@ -911,6 +930,7 @@
           .map(v => String(v).trim().toUpperCase().slice(0, 40))
           .filter(Boolean);
         const sheetTab = (typeof p.sheetTab === 'string' ? p.sheetTab : name).trim().toUpperCase().slice(0, 31) || name.slice(0, 31);
+        const sizes = sanitizeSizeList(p.sizes);
 
         const rawSlots = Array.isArray(p.slots) ? p.slots : [];
         const slots = [];
@@ -959,6 +979,7 @@
           name,
           prefixes: prefixes.length ? prefixes : [name],
           sheetTab,
+          sizes,
           isBuiltIn: Boolean(p.isBuiltIn),
           slots,
           examples
@@ -1264,8 +1285,8 @@
       showToast(`Activated Model Profile: ${profile?.name || ''}`, 'info');
     });
 
-    function openModelProfileModal() {
-      editingModelProfileId = appState.activeModelId;
+    function openModelProfileModal(profileId) {
+      editingModelProfileId = typeof profileId === 'string' ? profileId : appState.activeModelId;
       populateModelProfileModal();
       document.getElementById('modelProfileModal').classList.remove('hidden');
       refreshIcons();
@@ -1289,6 +1310,7 @@
       document.getElementById('profileNameInput').value = profile.name || '';
       document.getElementById('profilePrefixesInput').value = (profile.prefixes || []).join(', ');
       document.getElementById('profileSheetTabInput').value = profile.sheetTab || '';
+      document.getElementById('profileSizesInput').value = (profile.sizes || []).join(', ');
       document.getElementById('profileExampleCount').textContent = (profile.examples || []).length;
 
       const deleteBtn = document.getElementById('deleteModelProfileBtn');
@@ -1425,6 +1447,7 @@
       profile.name = name;
       profile.prefixes = prefixes.length ? prefixes : [name];
       profile.sheetTab = sheetTab;
+      profile.sizes = sanitizeSizeList(document.getElementById('profileSizesInput').value);
       profile.slots = editingSlotsDraft.map(s => ({
         component: String(s.component || 'COMPONENT').trim().toUpperCase(),
         keywords: Array.isArray(s.keywords) ? s.keywords : String(s.keywords || '').split(',').map(k => k.trim().toUpperCase()).filter(Boolean),
@@ -1596,6 +1619,133 @@
         closeSupplierDropdown();
       }
     });
+
+    // ---- SIZE and STAGE/SEASON picker menu ---------------------------------------
+    let cellPickerTarget = null; // { artIdx, cardIdx, field }
+
+    function setPickerCellValue(artIdx, cardIdx, field, value) {
+      const el = document.getElementById(`cell_${artIdx}_${cardIdx}_${field}`);
+      if (el) el.value = value;
+      updateCardField(artIdx, cardIdx, field, value);
+    }
+
+    function commitPickerCell(artIdx, cardIdx, field, el) {
+      const value = field === 'stageSeason' ? normalizeStageSeason(el.value) : el.value.trim().toUpperCase();
+      if (value !== el.value) setPickerCellValue(artIdx, cardIdx, field, value);
+    }
+
+    function pickerButton(label, selected, onClick) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `text-left px-2.5 py-1 rounded-md font-bold uppercase cursor-pointer whitespace-nowrap ${selected ? 'bg-indigo-600 text-white' : 'text-slate-800 hover:bg-indigo-50'}`;
+      btn.textContent = label;
+      btn.addEventListener('mousedown', e => e.preventDefault()); // keep focus in the cell
+      btn.addEventListener('click', onClick);
+      return btn;
+    }
+
+    function pickerSection(title, options, isSelected, onPick, cols = 1) {
+      const wrap = document.createElement('div');
+      wrap.className = 'px-2 py-1';
+      const head = document.createElement('div');
+      head.className = 'px-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400';
+      head.textContent = title;
+      const grid = document.createElement('div');
+      grid.className = cols > 1 ? 'grid grid-cols-2 gap-0.5' : 'flex flex-col gap-0.5';
+      options.forEach(opt => grid.appendChild(pickerButton(opt, isSelected(opt), () => onPick(opt))));
+      wrap.append(head, grid);
+      return wrap;
+    }
+
+    function openCellPicker(artIdx, cardIdx, field) {
+      const input = document.getElementById(`cell_${artIdx}_${cardIdx}_${field}`);
+      const menu = document.getElementById('cellPickerMenu');
+      if (!input || !menu) return;
+      cellPickerTarget = { artIdx, cardIdx, field };
+      const current = input.value.trim().toUpperCase();
+      const children = [];
+
+      if (field === 'size') {
+        const profile = getArticleProfile(appState.articles[artIdx]);
+        const sizes = profile?.sizes || [];
+        if (sizes.length) {
+          children.push(pickerSection(`${profile.name} sizes`, sizes, opt => opt === current, opt => {
+            setPickerCellValue(artIdx, cardIdx, field, opt);
+            closeCellPicker();
+          }));
+        } else {
+          const note = document.createElement('div');
+          note.className = 'px-3 py-2 text-[11px] text-slate-500 max-w-[220px]';
+          note.textContent = `No sizes saved for ${profile?.name || 'this model'} yet. Type a size, or add sizes in Model Rules.`;
+          children.push(note);
+        }
+        const foot = document.createElement('div');
+        foot.className = 'border-t border-slate-100 mt-1 pt-1 px-2';
+        const editBtn = pickerButton('+ Edit sizes in Model Rules…', false, () => {
+          closeCellPicker();
+          openModelProfileModal(getArticleProfile(appState.articles[artIdx])?.id);
+        });
+        editBtn.className = 'w-full text-left px-2 py-1 rounded-md text-indigo-600 hover:bg-indigo-50 font-semibold cursor-pointer';
+        foot.appendChild(editBtn);
+        children.push(foot);
+      } else {
+        const stage = findStage(current);
+        const season = findSeason(current);
+        // Picking a stage keeps the menu open for the season; picking a season finishes it
+        const pick = (newStage, newSeason, isSeasonPick) => {
+          setPickerCellValue(artIdx, cardIdx, field, formatStageSeason(newStage, newSeason));
+          if (isSeasonPick && newStage) closeCellPicker();
+          else openCellPicker(artIdx, cardIdx, field); // redraw with the new selection
+        };
+        const row = document.createElement('div');
+        row.className = 'flex items-start divide-x divide-slate-100';
+        row.appendChild(pickerSection('Stage', STAGE_OPTIONS, opt => opt === stage, opt => pick(opt, season, false)));
+        const seasonCol = document.createElement('div');
+        getSeasonGroups().forEach(g => seasonCol.appendChild(pickerSection(g.title, g.options, opt => opt === season, opt => pick(stage, opt, true), 2)));
+        row.appendChild(seasonCol);
+        children.push(row);
+        const hint = document.createElement('div');
+        hint.className = 'border-t border-slate-100 mt-1 px-3 pt-1.5 pb-1 text-[10px] text-slate-400';
+        hint.textContent = 'Or type any season, e.g. S129 or "lcfm s128"';
+        children.push(hint);
+      }
+
+      menu.replaceChildren(...children);
+      menu.classList.remove('hidden');
+      positionCellPicker();
+    }
+
+    function positionCellPicker() {
+      const menu = document.getElementById('cellPickerMenu');
+      if (!cellPickerTarget || !menu || menu.classList.contains('hidden')) return;
+      const { artIdx, cardIdx, field } = cellPickerTarget;
+      const input = document.getElementById(`cell_${artIdx}_${cardIdx}_${field}`);
+      if (!input) return closeCellPicker();
+      const rect = input.getBoundingClientRect();
+      const mh = menu.offsetHeight, mw = menu.offsetWidth;
+      const top = window.innerHeight - rect.bottom < mh + 12 ? Math.max(8, rect.top - mh - 4) : rect.bottom + 4;
+      menu.style.top = `${top}px`;
+      menu.style.left = `${Math.min(window.innerWidth - mw - 8, Math.max(8, rect.left))}px`;
+    }
+
+    function closeCellPicker() {
+      document.getElementById('cellPickerMenu')?.classList.add('hidden');
+      cellPickerTarget = null;
+    }
+
+    document.addEventListener('mousedown', (e) => {
+      const menu = document.getElementById('cellPickerMenu');
+      if (!menu || menu.classList.contains('hidden') || menu.contains(e.target)) return;
+      if (cellPickerTarget) {
+        const { artIdx, cardIdx, field } = cellPickerTarget;
+        const anchor = document.getElementById(`cell_${artIdx}_${cardIdx}_${field}`)?.closest('[data-picker-anchor]');
+        if (anchor && anchor.contains(e.target)) return;
+      }
+      closeCellPicker();
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Tab') closeCellPicker(); });
+    window.addEventListener('scroll', positionCellPicker, true);
+    window.addEventListener('resize', positionCellPicker);
 
     function openSupplierModal() {
       renderSupplierListModal();
@@ -1774,14 +1924,75 @@
       return 'SAMPLE SIZE';
     }
 
+    // ---- Stage / Season -------------------------------------------------------------
+    const STAGE_OPTIONS = ['GTM1', 'GTM2', 'LINE CFM', 'RE-LINE CFM', 'PROD CFM', 'XTR'];
+    // Written forms (incl. file-name abbreviations like LCFM) -> standard stage. Order matters.
+    const STAGE_PATTERNS = [
+      [/\bGTM\s*-?\s*1\b/, 'GTM1'],
+      [/\bGTM\s*-?\s*2\b/, 'GTM2'],
+      [/\bRE\s*-?\s*LINE\s*-?\s*CFM\b|\bRL\s*-?\s*CFM\b|\bRLCFM\b/, 'RE-LINE CFM'],
+      [/\bLINE\s*-?\s*CFM\b|\bLCFM\b/, 'LINE CFM'],
+      [/\bPROD(?:UCTION)?\s*-?\s*CFM\b|\bPCFM\b/, 'PROD CFM'],
+      [/\bXTR\b/, 'XTR']
+    ];
+    const SEASON_RE = /\bS\s*([12])\s*-?\s*(\d{2})\b/;
+
+    function findStage(text) {
+      const upper = String(text || '').toUpperCase().replace(/_+/g, ' ');
+      for (const [re, stage] of STAGE_PATTERNS) if (re.test(upper)) return stage;
+      return '';
+    }
+
+    function findSeason(text) {
+      const m = String(text || '').toUpperCase().replace(/_+/g, ' ').match(SEASON_RE);
+      return m ? `S${m[1]}${m[2]}` : '';
+    }
+
+    function formatStageSeason(stage, season) {
+      return [stage, season].filter(Boolean).join(' ');
+    }
+
+    // "lcfm s1-28" -> "LINE CFM S128"; unrecognised text is kept as typed (uppercased)
+    function normalizeStageSeason(value) {
+      const raw = String(value || '').trim();
+      if (!raw) return '';
+      const stage = findStage(raw);
+      const season = findSeason(raw);
+      if (!stage && !season) return raw.toUpperCase();
+      return formatStageSeason(stage, season);
+    }
+
+    // Current seasons = the next two years (in 2026: S127, S227, S128, S228)
+    function getSeasonGroups(now = new Date()) {
+      const yy = now.getFullYear() % 100;
+      const pad = n => String((n + 100) % 100).padStart(2, '0');
+      const pair = y => [`S1${pad(y)}`, `S2${pad(y)}`];
+      return [
+        { title: 'Current seasons', options: [...pair(yy + 1), ...pair(yy + 2)] },
+        { title: 'Future', options: pair(yy + 3) },
+        { title: 'Older', options: [...pair(yy), ...pair(yy - 1), ...pair(yy - 2)] }
+      ];
+    }
+
     function detectStageSeason(fileName, fullText) {
-      const combined = `${fileName || ''} ${fullText || ''}`.toUpperCase();
-      const stageMatch = combined.match(/\b(CFM|SMS|PROTO|PROTOTYPE|EXT|PRODUCTION|PROD|BUY\s*READY)\b/);
-      const seasonMatch = combined.match(/\b(S[1-4]-?\d{2}|F[1-4]-?\d{2}|SP\d{2}|SU\d{2}|FA\d{2}|HO\d{2}|SS\d{2}|FW\d{2})\b/);
-      if (stageMatch && seasonMatch) return `${stageMatch[1]} ${seasonMatch[1]}`;
-      if (seasonMatch) return `CFM ${seasonMatch[1]}`;
-      if (stageMatch) return stageMatch[1];
-      return 'CFM S2-27';
+      const stage = findStage(fileName) || findStage(fullText);
+      const season = findSeason(fileName) || findSeason(fullText);
+      return formatStageSeason(stage, season);
+    }
+
+    // ---- Size ------------------------------------------------------------------------
+    // Use the model rule's sizes: the one matching the detected size group, else the first.
+    function pickModelSize(profile, fileName, fullText) {
+      const detected = detectSizeRange(fileName, fullText);
+      const sizes = profile?.sizes || [];
+      if (!sizes.length) return detected;
+      const group = detected.split(/[\s(]/)[0];
+      const alias = { GRADE: /^(GRADE|GS)\b/, PRE: /^(PRE|PS)\b/, INFANT: /^(INFANT|TODDLER|INF|TD)\b/, ADULT: /^(ADULT|UNISEX|MEN|MENS|UNI)\b/ }[group];
+      return (alias && sizes.find(sz => alias.test(sz))) || sizes[0];
+    }
+
+    function getArticleProfile(art) {
+      return appState.modelProfiles.find(m => m.name === art?.modelName) || getActiveModelProfile();
     }
 
     function detectProcessFromLine(lineUpper, defaultProcess) {
@@ -1996,7 +2207,7 @@
     function buildArticleFromOfflineParse(fileName, allLines, profile, gridBoxes = []) {
       const fullText = allLines.join('\n');
       const articleCode = detectArticleCode(fileName, fullText);
-      const sizeText = detectSizeRange(fileName, fullText);
+      const sizeText = pickModelSize(profile, fileName, fullText);
       const stageSeason = detectStageSeason(fileName, fullText);
       const latestExample = (profile.examples && profile.examples.length)
         ? profile.examples[profile.examples.length - 1]
@@ -2359,7 +2570,7 @@
     function addComponentToArticle(artIdx) {
       const art = appState.articles[artIdx];
       if (!art) return;
-      const refCard = art.cards[0] || { article: 'ARTICLE', size: 'SAMPLE', stageSeason: 'CFM S2-27' };
+      const refCard = art.cards[0] || { article: 'ARTICLE', size: '', stageSeason: '' };
       art.cards.push({
         article: refCard.article || '',
         size: refCard.size || '',
@@ -2585,6 +2796,27 @@
           }).join('');
         };
 
+        // SIZE and STAGE/SEASON: type freely or pick from the ▾ menu (also opens on click)
+        const buildPickerRow = (label, field) => cards.map((card, cIdx) => {
+          const cellId = `cell_${artIdx}_${cIdx}_${field}`;
+          return `
+            <td class="bg-slate-50/70 text-[10px] font-semibold text-slate-600 text-right px-1.5 py-1 select-none">${label}</td>
+            <td class="bg-white p-0">
+              <div class="flex items-center" data-picker-anchor>
+                <input id="${cellId}" type="text" value="${escapeHtml(card[field] || '')}" autocomplete="off"
+                  oninput="updateCardField(${artIdx}, ${cIdx}, '${field}', this.value)"
+                  onfocus="openCellPicker(${artIdx}, ${cIdx}, '${field}')"
+                  onchange="commitPickerCell(${artIdx}, ${cIdx}, '${field}', this)"
+                  class="excel-cell-input text-[11px] font-bold uppercase flex-1 min-w-0" />
+                <button type="button" tabindex="-1"
+                  onclick="openCellPicker(${artIdx}, ${cIdx}, '${field}')"
+                  class="px-1.5 py-1 text-[10px] bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 border-l border-slate-200 cursor-pointer shrink-0"
+                  title="Select ${label === 'SIZE' ? 'size' : 'stage &amp; season'}">▾</button>
+              </div>
+            </td>
+          `;
+        }).join('');
+
         // Row 10: Supplier with custom reliable popover dropdown
         const supplierRow = cards.map((card, cIdx) => {
           const supId = `supInput_${artIdx}_${cIdx}`;
@@ -2696,8 +2928,8 @@
                 </thead>
                 <tbody>
                   <tr>${buildFieldRow('ARTICLE', 'article')}</tr>
-                  <tr>${buildFieldRow('SIZE', 'size')}</tr>
-                  <tr>${buildFieldRow('STAGE/SEASON', 'stageSeason')}</tr>
+                  <tr>${buildPickerRow('SIZE', 'size')}</tr>
+                  <tr>${buildPickerRow('STAGE/SEASON', 'stageSeason')}</tr>
                   <tr>${buildFieldRow('COMPONENT', 'component')}</tr>
                   <tr>${buildFieldRow('MATERIAL', 'material', true)}</tr>
                   <tr>${buildFieldRow('PROCESS COLOR', 'color', true)}</tr>
@@ -2900,8 +3132,8 @@
       const profile = getActiveModelProfile();
       const cards = (profile.slots || []).map(slot => ({
         article: `${profile.name}-001`,
-        size: 'GRADE SCHOOL',
-        stageSeason: 'CFM S2-27',
+        size: (profile.sizes || [])[0] || '',
+        stageSeason: '',
         component: slot.component,
         material: '',
         color: '',
