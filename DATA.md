@@ -29,6 +29,7 @@ controlled by `firestore.rules`.
 | `coloro_colors` | `<code>-<season>`, e.g. `127-42-32-S122` | `code` (e.g. `127-42-32`, some end in ` EVG`), `drawerLocation` (e.g. `AURA`), `season` (e.g. `S122`), `nfcUid`, `lastUpdated`, `updatedAt` (timestamp) | Anyone | Admins |
 | `staff` | lower-case name, e.g. `aristo` | `name`, `department`, `nfcUid`, `updatedAt` | Admins | Admins |
 | `borrow_log` | `<yyyymmddThhmmss>-<action>-<code>-<person>` | `timestamp` (timestamp or null), `timestampText` (as typed in the sheet), `action` (`BORROW` or `RETURN`), `code`, `person`, `drawerLocation`, `createdAt` | Admins | Admins, add-only (entries can't be edited or deleted) |
+| `shared_config` | `teams`, `processes` (also `suppliers`, `model_profiles`) | `list` (names, 1–200), `updatedAt` | Anyone | Anyone (whole list replaced on each change) |
 | `admins` | the admin's Firebase Auth UID | none | the user themself | nobody from an app (add by hand in the Firebase console) |
 
 The same colour can appear in more than one season, so there is one

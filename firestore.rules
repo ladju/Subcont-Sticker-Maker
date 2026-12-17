@@ -22,6 +22,10 @@ rules_version = '2';
 //   - list: list (required, 1..200 items) - Custom supplier list
 //   - updatedAt: int | timestamp (required) - Last update timestamp
 //
+// Collection: shared_config
+// Document IDs: teams, processes
+// Fields: same as suppliers (list of names, updatedAt)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -76,6 +80,19 @@ service cloud.firestore {
     }
 
     match /shared_config/suppliers {
+      allow read: if true;
+      allow create, update: if isValidSuppliers(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Team header names and process names (same shape as suppliers)
+    match /shared_config/teams {
+      allow read: if true;
+      allow create, update: if isValidSuppliers(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /shared_config/processes {
       allow read: if true;
       allow create, update: if isValidSuppliers(request.resource.data);
       allow delete: if false;
