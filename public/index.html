@@ -782,10 +782,13 @@
     // =========================================================================
     // 1. INITIALIZATION, MODEL PROFILES & APPLICATION STATE
     // =========================================================================
+    // PDF.js needs its worker script. The hosted page loads it from the same pinned CDN version.
+    // The Offline Bundle inlines the worker (defining window.pdfjsWorker), so PDF.js runs it
+    // in-thread and never fetches this URL, which is what makes PDF reading work with no internet.
+    const PDFJS_WORKER_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const PDFJS_WORKER_INTEGRITY = 'sha384-SnzOobpRMLXZ52iJvZm/C0fYw0OQemTXzTjIsdsfMcrCtCEe9qgzxTd3RSklO5x2';
     if (window.pdfjsLib) {
-      // Setting workerSrc to empty string forces PDF.js into reliable in-thread mode
-      // so it works seamlessly inside sandboxed previews, file://, and offline PCs.
-      pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+      pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
     }
 
     const DEFAULT_SUPPLIERS = ['CBMJ', 'INHOUSE'];
@@ -2823,6 +2826,22 @@
     // =========================================================================
     // 11. EXCELJS .XLSX EXPORT (DYNAMIC COLUMNS + EMBEDDED ARTWORK)
     // =========================================================================
+    // Excel only displays PNG/JPEG reliably: re-encode WEBP and GIF (first frame) as PNG.
+    async function artworkForExcel(dataUrl) {
+      const direct = /^data:image\/(png|jpe?g);base64,/i.exec(dataUrl);
+      if (direct) {
+        return { base64: dataUrl, extension: direct[1].toLowerCase() === 'png' ? 'png' : 'jpeg' };
+      }
+      const img = new Image();
+      img.src = dataUrl;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.getContext('2d').drawImage(img, 0, 0);
+      return { base64: canvas.toDataURL('image/png'), extension: 'png' };
+    }
+
     document.getElementById('exportExcelBtn').addEventListener('click', async () => {
       if (!appState.articles.length) {
         showToast('Add at least 1 article block (Add Blank Article) before exporting.', 'warning');
@@ -2910,23 +2929,24 @@
           // Row 11: Artwork Row
           const artRowNum = blockStartRow + 10;
           ws.getRow(artRowNum).height = 88;
-          cards.forEach((card, cIdx) => {
+          for (let cIdx = 0; cIdx < cards.length; cIdx++) {
+            const card = cards[cIdx];
             const c1 = cIdx * 2 + 1;
             const c2 = cIdx * 2 + 2;
             ws.mergeCells(artRowNum, c1, artRowNum, c2);
             ws.getCell(artRowNum, c1).border = thinBorder;
             ws.getCell(artRowNum, c2).border = thinBorder;
 
-            if (card.artwork && card.artwork.startsWith('data:image/')) {
-              const ext = card.artwork.includes('image/jpeg') ? 'jpeg' : 'png';
-              const imgId = workbook.addImage({ base64: card.artwork, extension: ext });
+            if (isSafeArtworkDataUrl(card.artwork)) {
+              const { base64, extension } = await artworkForExcel(card.artwork);
+              const imgId = workbook.addImage({ base64, extension });
               ws.addImage(imgId, {
                 tl: { col: c1 - 1 + 0.15, row: artRowNum - 1 + 0.08 },
                 br: { col: c2 - 0.15, row: artRowNum - 0.08 },
                 editAs: 'oneCell'
               });
             }
-          });
+          }
 
           currentRow += 11;
         }
@@ -3029,24 +3049,39 @@
           '} catch(e) {}' +
           closeScript;
 
-        // Attempt to inline PDF.js, ExcelJS, and Lucide for true air-gapped offline execution
+        // Inline PDF.js (plus its worker), ExcelJS, and Lucide for true air-gapped offline execution.
+        // Each download is checked against the same SRI hash the page itself loads with.
+        const fetchVerifiedScript = async (src, integrity) => {
+          try {
+            const resp = await fetch(src, integrity ? { integrity } : undefined);
+            if (!resp.ok) return null;
+            return (await resp.text()).replace(scriptCloseRe, '<\\/script>');
+          } catch (e) {
+            return null;
+          }
+        };
+
+        const missingLibs = [];
+        const workerCode = await fetchVerifiedScript(PDFJS_WORKER_URL, PDFJS_WORKER_INTEGRITY);
+        if (!workerCode) missingLibs.push('PDF.js worker');
+
         const cdnScripts = [
-          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
-          'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js',
-          'https://unpkg.com/lucide@1.89.0/dist/umd/lucide.min.js'
+          { name: 'PDF.js', src: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', withWorker: true },
+          { name: 'ExcelJS', src: 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js' },
+          { name: 'Lucide icons', src: 'https://unpkg.com/lucide@1.89.0/dist/umd/lucide.min.js' }
         ];
 
-        for (const src of cdnScripts) {
-          try {
-            const resp = await fetch(src);
-            if (resp.ok) {
-              const code = (await resp.text()).replace(scriptCloseRe, '<\\/script>');
-              const tagRe = new RegExp(`<script\\b[^>]*\\bsrc=["']${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*><\\/script>`, 'i');
-              htmlDoc = htmlDoc.replace(tagRe, () => `<script>${code}${closeScript}`);
-            }
-          } catch (e) {
-            // Keep CDN tag if offline during bundle creation
+        for (const lib of cdnScripts) {
+          const integrity = document.querySelector(`script[src="${lib.src}"]`)?.integrity || '';
+          const code = await fetchVerifiedScript(lib.src, integrity);
+          if (!code) {
+            // Keep the CDN tag so the bundle still works when that PC is online
+            missingLibs.push(lib.name);
+            continue;
           }
+          const extra = lib.withWorker && workerCode ? `<script>${workerCode}${closeScript}` : '';
+          const tagRe = new RegExp(`<script\\b[^>]*\\bsrc=["']${lib.src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*><\\/script>`, 'i');
+          htmlDoc = htmlDoc.replace(tagRe, () => `<script>${code}${closeScript}${extra}`);
         }
 
         htmlDoc = htmlDoc.replace('<head>', () => `<head>\n${bakedStateScript}`);
@@ -3058,7 +3093,11 @@
         a.download = 'Parkland_Techpack_Subcont_OFFLINE.html';
         a.click();
         URL.revokeObjectURL(url);
-        showToast('Downloaded Parkland_Techpack_Subcont_OFFLINE.html (with your Model Rules baked in)!', 'success');
+        if (missingLibs.length) {
+          showToast(`Offline bundle downloaded, but ${missingLibs.join(', ')} could not be included, so it still needs internet for those parts. Connect and try again for a fully offline copy.`, 'warning');
+        } else {
+          showToast('Downloaded Parkland_Techpack_Subcont_OFFLINE.html (with your Model Rules baked in)!', 'success');
+        }
       } catch (err) {
         showToast('Offline bundle error: ' + err.message, 'error');
       } finally {
