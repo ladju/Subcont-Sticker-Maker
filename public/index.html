@@ -447,8 +447,13 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Team Header (Row 1)</label>
-            <input type="text" id="teamNameInput" value="WATI TEAM"
-              class="w-full px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none uppercase" />
+            <div class="flex items-center rounded-lg border border-slate-300 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 overflow-hidden" data-picker-anchor>
+              <input type="text" id="teamNameInput" value="WATI TEAM" autocomplete="off"
+                onfocus="openTeamPicker()" onclick="openTeamPicker()" oninput="pickerActiveIndex = -1; openTeamPicker()" onchange="commitTeamName(this)"
+                class="w-full min-w-0 px-3 py-1.5 text-xs font-bold outline-none uppercase" />
+              <button type="button" tabindex="-1" onclick="openTeamPicker()" title="Select team"
+                class="px-2 py-1.5 text-[11px] bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 border-l border-slate-300 cursor-pointer shrink-0">▾</button>
+            </div>
           </div>
           <div>
             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Excel Worksheet Tab</label>
@@ -642,6 +647,35 @@
     </div>
   </div>
 
+  <!-- Manage shared list (Teams / Processes) -->
+  <div id="sharedListModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden">
+      <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+        <h3 class="text-sm font-bold flex items-center gap-2">
+          <i data-lucide="list" class="w-4 h-4 text-emerald-400"></i>
+          <span id="sharedListModalTitle">Manage</span>
+        </h3>
+        <button type="button" onclick="closeSharedListModal()" class="p-1 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4">
+        <form id="addSharedListForm" class="flex gap-2">
+          <input type="text" id="newSharedListInput" maxlength="80"
+            class="flex-1 px-3 py-2 text-xs font-bold uppercase rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none" required />
+          <button type="submit" class="px-4 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-xs transition cursor-pointer">Add</button>
+        </form>
+        <div>
+          <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">Shared with everyone using the app</div>
+          <div id="sharedListContainer" class="max-h-64 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl"></div>
+        </div>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
+        <button type="button" onclick="closeSharedListModal()" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white cursor-pointer">Done</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Shoe Model Rules & Component Templates Modal -->
   <div id="modelProfileModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 no-print">
     <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
@@ -806,6 +840,19 @@
     }
 
     const DEFAULT_SUPPLIERS = ['CBMJ', 'INHOUSE'];
+    // Team and process lists shared by all users (Firestore shared_config/teams and /processes).
+    // Unlike suppliers, every entry can be removed; at least one always remains.
+    const SHARED_LISTS = {
+      teams: {
+        docId: 'teams', storageKey: 'nb_subcont_teams_v1', label: 'Team', plural: 'Teams', icon: 'users',
+        defaults: ['WATI TEAM', 'NYA TEAM', 'NORMAN TEAM', 'LARAS TEAM', 'LINA TEAM', 'FAJAR TEAM', 'WIDYA TEAM']
+      },
+      processes: {
+        docId: 'processes', storageKey: 'nb_subcont_processes_v1', label: 'Process', plural: 'Processes', icon: 'layers',
+        defaults: ['EMBOSS', 'DEBOSS', 'PRINT', 'EMBROIDERY', 'FUSION MOLD', 'PRINT + DEBOSS', 'PRINT + EMBOSS', 'DIGITAL PRINT', 'SUBLIMATION']
+      }
+    };
+    const SELECTED_TEAM_STORAGE_KEY = 'nb_subcont_selected_team_v1';
     const SUPPLIER_STORAGE_KEY = 'nb_subcont_custom_suppliers_v1';
     const MODEL_PROFILES_STORAGE_KEY = 'nb_subcont_model_profiles_v2';
 
@@ -986,6 +1033,64 @@
         });
       }
       return cleanProfiles.length > 0 ? cleanProfiles : null;
+    }
+
+    function sanitizeNamedList(rawList, fallback) {
+      const list = Array.from(new Set((Array.isArray(rawList) ? rawList : [])
+        .slice(0, 200)
+        .filter(v => typeof v === 'string' || typeof v === 'number')
+        .map(v => String(v).trim().toUpperCase().replace(/\s+/g, ' ').slice(0, 80))
+        .filter(Boolean)));
+      return list.length ? list : [...fallback];
+    }
+
+    function loadSharedList(kind) {
+      const cfg = SHARED_LISTS[kind];
+      try {
+        const raw = localStorage.getItem(cfg.storageKey);
+        return sanitizeNamedList(raw ? JSON.parse(raw) : null, cfg.defaults);
+      } catch (e) {
+        return [...cfg.defaults];
+      }
+    }
+
+    function saveSharedList(kind, list) {
+      appState[kind] = list;
+      try { localStorage.setItem(SHARED_LISTS[kind].storageKey, JSON.stringify(list)); } catch (e) { /* ignore */ }
+      syncSharedListToCloud(kind, list);
+    }
+
+    const lastSharedListWriteTs = {};
+    function syncSharedListToCloud(kind, list) {
+      if (window.__OFFLINE_BUNDLE_MODE__ || !firestoreDb || isApplyingRemoteSync) return;
+      const now = Date.now();
+      lastSharedListWriteTs[kind] = now;
+      setCloudSyncStatus('saving', 'Sync: Saving...');
+      firestoreDb.collection('shared_config').doc(SHARED_LISTS[kind].docId).set({ list: [...list], updatedAt: now })
+        .then(() => setCloudSyncStatus('live', 'Team Sync: Live'))
+        .catch((err) => {
+          console.warn(`Firestore ${kind} write failed:`, err);
+          setCloudSyncStatus('offline', 'Sync: Offline (Local)');
+        });
+    }
+
+    function listenSharedList(kind) {
+      firestoreDb.collection('shared_config').doc(SHARED_LISTS[kind].docId).onSnapshot((doc) => {
+        if (!doc.exists) {
+          syncSharedListToCloud(kind, appState[kind]); // seed with this browser's list
+          return;
+        }
+        const data = doc.data();
+        if (!data || !Array.isArray(data.list) || !data.list.length) return;
+        isApplyingRemoteSync = true;
+        try {
+          appState[kind] = sanitizeNamedList(data.list, SHARED_LISTS[kind].defaults);
+          try { localStorage.setItem(SHARED_LISTS[kind].storageKey, JSON.stringify(appState[kind])); } catch (e) { /* ignore */ }
+          if (data.updatedAt !== lastSharedListWriteTs[kind]) renderSharedListModal();
+        } finally {
+          isApplyingRemoteSync = false;
+        }
+      }, (err) => console.warn(`Firestore ${kind} listener error:`, err));
     }
 
     function loadSavedSuppliers() {
@@ -1179,6 +1284,10 @@
         }, (err) => {
           console.warn('Firestore suppliers listener error:', err);
         });
+
+        // 3) Shared team and process lists
+        listenSharedList('teams');
+        listenSharedList('processes');
       } catch (err) {
         console.warn('Firebase init failed, using localStorage only:', err);
         setCloudSyncStatus('offline', 'Sync: Offline (Local)');
@@ -1191,6 +1300,8 @@
       uploadedFiles: [],
       lastRawFiles: [],
       suppliers: loadSavedSuppliers(),
+      teams: loadSharedList('teams'),
+      processes: loadSharedList('processes'),
       modelProfiles: loadModelProfiles(),
       activeModelId: 'model_9060',
       activeCropTarget: null,
@@ -1328,6 +1439,9 @@
     function renderProfileSlotsTable() {
       const tbody = document.getElementById('profileSlotsTableBody');
       if (!tbody) return;
+      let dl = document.getElementById('processOptionsList');
+      if (!dl) { dl = document.createElement('datalist'); dl.id = 'processOptionsList'; document.body.appendChild(dl); }
+      dl.replaceChildren(...appState.processes.map(p => Object.assign(document.createElement('option'), { value: p })));
       tbody.innerHTML = editingSlotsDraft.map((slot, idx) => {
         const col1 = colIndexToExcelLetter(idx * 2);
         const col2 = colIndexToExcelLetter(idx * 2 + 1);
@@ -1346,7 +1460,7 @@
                 class="w-full px-2 py-1 text-xs font-mono uppercase rounded-md border border-slate-300 focus:border-indigo-500 outline-none" />
             </td>
             <td class="py-1.5 px-2">
-              <input type="text" value="${escapeHtml(slot.defaultProcess || '')}"
+              <input type="text" value="${escapeHtml(slot.defaultProcess || '')}" list="processOptionsList"
                 oninput="editingSlotsDraft[${idx}].defaultProcess = this.value.toUpperCase()"
                 class="w-full px-2 py-1 text-xs font-bold uppercase rounded-md border border-slate-300 focus:border-indigo-500 outline-none" />
             </td>
@@ -1621,7 +1735,8 @@
     });
 
     // ---- SIZE and STAGE/SEASON picker menu ---------------------------------------
-    let cellPickerTarget = null; // { artIdx, cardIdx, field }
+    let cellPickerTarget = null; // { inputId, artIdx?, cardIdx?, field?, onKey? }
+    let pickerActiveIndex = -1;   // keyboard-highlighted option in filtered lists
 
     function setPickerCellValue(artIdx, cardIdx, field, value) {
       const el = document.getElementById(`cell_${artIdx}_${cardIdx}_${field}`);
@@ -1629,9 +1744,89 @@
       updateCardField(artIdx, cardIdx, field, value);
     }
 
+    // "print+deboss" / "Print + Deboss" -> the list's spelling, else the typed text uppercased
+    function canonicalListValue(list, value) {
+      const key = v => String(v || '').toUpperCase().replace(/\s+/g, '');
+      const typed = key(value);
+      return list.find(v => key(v) === typed) || String(value || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    }
+
     function commitPickerCell(artIdx, cardIdx, field, el) {
-      const value = field === 'stageSeason' ? normalizeStageSeason(el.value) : el.value.trim().toUpperCase();
+      const value = field === 'stageSeason' ? normalizeStageSeason(el.value)
+        : field === 'process' ? canonicalListValue(appState.processes, el.value)
+        : el.value.trim().toUpperCase();
       if (value !== el.value) setPickerCellValue(artIdx, cardIdx, field, value);
+    }
+
+    // Options of a list filtered by what is typed (all of them when the text is empty or exact)
+    function filterListOptions(list, typed) {
+      const t = String(typed || '').trim().toUpperCase();
+      if (!t || list.includes(t)) return list;
+      const tokens = t.split(/[\s+]+/).filter(Boolean);
+      return list.filter(v => tokens.every(tok => v.includes(tok)));
+    }
+
+    // A filterable single-choice list with "+ Add" and "Manage" footer, used by PROCESS and the team header
+    function buildListPickerChildren(kind, input, onPick) {
+      const cfg = SHARED_LISTS[kind];
+      const list = appState[kind];
+      const typed = input.value.trim().toUpperCase();
+      const options = filterListOptions(list, typed);
+      const filtering = options !== list;
+      if (pickerActiveIndex >= options.length) pickerActiveIndex = options.length - 1;
+      const children = [];
+      if (options.length) {
+        const sec = pickerSection(filtering ? `Matching ${cfg.plural.toLowerCase()}` : cfg.plural, options,
+          opt => opt === typed, opt => onPick(opt));
+        if (pickerActiveIndex >= 0) sec.querySelectorAll('button')[pickerActiveIndex]?.classList.add('ring-2', 'ring-indigo-400');
+        children.push(sec);
+      } else {
+        const note = document.createElement('div');
+        note.className = 'px-3 py-2 text-[11px] text-slate-500 max-w-[240px]';
+        note.textContent = `No ${cfg.label.toLowerCase()} matches "${typed}".`;
+        children.push(note);
+      }
+      const foot = document.createElement('div');
+      foot.className = 'border-t border-slate-100 mt-1 pt-1 px-2 flex flex-col';
+      const canonical = canonicalListValue(list, typed);
+      if (typed && !list.includes(canonical)) {
+        const addBtn = pickerButton(`+ Add "${typed}" to ${cfg.plural.toLowerCase()}`, false, () => onPick(addSharedListItem(kind, typed)));
+        addBtn.className = 'w-full text-left px-2 py-1 rounded-md text-emerald-700 hover:bg-emerald-50 font-semibold cursor-pointer normal-case';
+        foot.appendChild(addBtn);
+      }
+      const manageBtn = pickerButton(`Manage ${cfg.plural.toLowerCase()}…`, false, () => { closeCellPicker(); openSharedListModal(kind); });
+      manageBtn.className = 'w-full text-left px-2 py-1 rounded-md text-indigo-600 hover:bg-indigo-50 font-semibold cursor-pointer normal-case';
+      foot.appendChild(manageBtn);
+      children.push(foot);
+      return { children, options };
+    }
+
+    function showPickerMenu(inputId, children, extra = {}) {
+      const menu = document.getElementById('cellPickerMenu');
+      if (!menu) return;
+      cellPickerTarget = { inputId, ...extra };
+      menu.replaceChildren(...children);
+      menu.classList.remove('hidden');
+      positionCellPicker();
+    }
+
+    function openTeamPicker() {
+      const input = document.getElementById('teamNameInput');
+      if (!input) return;
+      const pick = (val) => {
+        if (!val) return;
+        input.value = val;
+        commitTeamName(input);
+        closeCellPicker();
+      };
+      const { children, options } = buildListPickerChildren('teams', input, pick);
+      showPickerMenu('teamNameInput', children, { options, onPickOption: pick });
+    }
+
+    function commitTeamName(input) {
+      input.value = canonicalListValue(appState.teams, input.value) || appState.teams[0];
+      try { localStorage.setItem(SELECTED_TEAM_STORAGE_KEY, input.value); } catch (e) { /* ignore */ }
+      renderSheet();
     }
 
     function pickerButton(label, selected, onClick) {
@@ -1658,12 +1853,21 @@
     }
 
     function openCellPicker(artIdx, cardIdx, field) {
-      const input = document.getElementById(`cell_${artIdx}_${cardIdx}_${field}`);
-      const menu = document.getElementById('cellPickerMenu');
-      if (!input || !menu) return;
-      cellPickerTarget = { artIdx, cardIdx, field };
+      const inputId = `cell_${artIdx}_${cardIdx}_${field}`;
+      const input = document.getElementById(inputId);
+      if (!input) return;
       const current = input.value.trim().toUpperCase();
       const children = [];
+
+      if (field === 'process') {
+        const pick = (val) => {
+          if (!val) return;
+          setPickerCellValue(artIdx, cardIdx, field, val);
+          closeCellPicker();
+        };
+        const built = buildListPickerChildren('processes', input, pick);
+        return showPickerMenu(inputId, built.children, { artIdx, cardIdx, field, options: built.options, onPickOption: pick });
+      }
 
       if (field === 'size') {
         const profile = getArticleProfile(appState.articles[artIdx]);
@@ -1710,16 +1914,13 @@
         children.push(hint);
       }
 
-      menu.replaceChildren(...children);
-      menu.classList.remove('hidden');
-      positionCellPicker();
+      showPickerMenu(inputId, children, { artIdx, cardIdx, field });
     }
 
     function positionCellPicker() {
       const menu = document.getElementById('cellPickerMenu');
       if (!cellPickerTarget || !menu || menu.classList.contains('hidden')) return;
-      const { artIdx, cardIdx, field } = cellPickerTarget;
-      const input = document.getElementById(`cell_${artIdx}_${cardIdx}_${field}`);
+      const input = document.getElementById(cellPickerTarget.inputId);
       if (!input) return closeCellPicker();
       const rect = input.getBoundingClientRect();
       const mh = menu.offsetHeight, mw = menu.offsetWidth;
@@ -1731,14 +1932,44 @@
     function closeCellPicker() {
       document.getElementById('cellPickerMenu')?.classList.add('hidden');
       cellPickerTarget = null;
+      pickerActiveIndex = -1;
+    }
+
+    // Arrow keys / Enter in filterable pickers (PROCESS cells and the team header)
+    document.addEventListener('keydown', (e) => {
+      const t = cellPickerTarget;
+      if (!t || !t.options || e.target.id !== t.inputId) return;
+      const menuOpen = !document.getElementById('cellPickerMenu').classList.contains('hidden');
+      if (!menuOpen) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!t.options.length) return;
+        const n = t.options.length;
+        pickerActiveIndex = e.key === 'ArrowDown' ? (pickerActiveIndex + 1) % n : (pickerActiveIndex - 1 + n) % n;
+        reopenActivePicker();
+      } else if (e.key === 'Enter') {
+        const opt = t.options[pickerActiveIndex] || (t.options.length === 1 ? t.options[0] : null);
+        if (opt) { e.preventDefault(); t.onPickOption(opt); }
+      }
+    });
+
+    function reopenActivePicker() {
+      const t = cellPickerTarget;
+      if (!t) return;
+      if (t.inputId === 'teamNameInput') openTeamPicker();
+      else openCellPicker(t.artIdx, t.cardIdx, t.field);
+    }
+
+    function refreshFilterPicker(artIdx, cardIdx, field) {
+      pickerActiveIndex = -1;
+      openCellPicker(artIdx, cardIdx, field);
     }
 
     document.addEventListener('mousedown', (e) => {
       const menu = document.getElementById('cellPickerMenu');
       if (!menu || menu.classList.contains('hidden') || menu.contains(e.target)) return;
       if (cellPickerTarget) {
-        const { artIdx, cardIdx, field } = cellPickerTarget;
-        const anchor = document.getElementById(`cell_${artIdx}_${cardIdx}_${field}`)?.closest('[data-picker-anchor]');
+        const anchor = document.getElementById(cellPickerTarget.inputId)?.closest('[data-picker-anchor]');
         if (anchor && anchor.contains(e.target)) return;
       }
       closeCellPicker();
@@ -1746,6 +1977,79 @@
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Tab') closeCellPicker(); });
     window.addEventListener('scroll', positionCellPicker, true);
     window.addEventListener('resize', positionCellPicker);
+
+    // ---- Manage Teams / Processes modal --------------------------------------------
+    let sharedListModalKind = null;
+
+    function openSharedListModal(kind, prefill = '') {
+      sharedListModalKind = kind;
+      const cfg = SHARED_LISTS[kind];
+      document.getElementById('sharedListModalTitle').textContent = `Manage ${cfg.plural}`;
+      const input = document.getElementById('newSharedListInput');
+      input.placeholder = kind === 'teams' ? 'Enter team name (e.g. BUDI TEAM)' : 'Enter process (e.g. HEAT TRANSFER)';
+      input.value = prefill;
+      renderSharedListModal();
+      document.getElementById('sharedListModal').classList.remove('hidden');
+      refreshIcons();
+      input.focus();
+    }
+
+    function closeSharedListModal() {
+      document.getElementById('sharedListModal').classList.add('hidden');
+      sharedListModalKind = null;
+    }
+
+    function renderSharedListModal() {
+      const kind = sharedListModalKind;
+      const container = document.getElementById('sharedListContainer');
+      if (!kind || !container) return;
+      const list = appState[kind];
+      container.replaceChildren(...list.map(name => {
+        const row = document.createElement('div');
+        row.className = 'px-3 py-2 flex items-center justify-between text-xs';
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'font-bold text-slate-800 uppercase';
+        nameSpan.textContent = name;
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'text-red-500 hover:text-red-700 font-semibold cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed';
+        rmBtn.textContent = 'Remove';
+        rmBtn.disabled = list.length <= 1;
+        rmBtn.addEventListener('click', () => removeSharedListItem(kind, name));
+        row.append(nameSpan, rmBtn);
+        return row;
+      }));
+    }
+
+    function addSharedListItem(kind, rawValue) {
+      const val = String(rawValue || '').trim().toUpperCase().replace(/\s+/g, ' ').slice(0, 80);
+      if (!val) return '';
+      const cfg = SHARED_LISTS[kind];
+      if (!appState[kind].includes(val)) {
+        if (appState[kind].length >= 200) {
+          showToast(`${cfg.label} limit (200) reached.`, 'warning');
+          return '';
+        }
+        saveSharedList(kind, [...appState[kind], val]);
+        showToast(`Added ${cfg.label.toLowerCase()}: ${val}`, 'success');
+      }
+      renderSharedListModal();
+      return val;
+    }
+
+    function removeSharedListItem(kind, name) {
+      if (appState[kind].length <= 1) return;
+      saveSharedList(kind, appState[kind].filter(v => v !== name));
+      renderSharedListModal();
+      showToast(`Removed ${SHARED_LISTS[kind].label.toLowerCase()}: ${name}`, 'info');
+    }
+
+    document.getElementById('addSharedListForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('newSharedListInput');
+      if (sharedListModalKind) addSharedListItem(sharedListModalKind, input.value);
+      input.value = '';
+    });
 
     function openSupplierModal() {
       renderSupplierListModal();
@@ -1996,11 +2300,20 @@
     }
 
     function detectProcessFromLine(lineUpper, defaultProcess) {
+      const isPrint = /SCREEN\s*PRINT|SILK\s*SCREEN|S\/P\b|\bPRINT/.test(lineUpper);
+      const isDeboss = /DEBOSS/.test(lineUpper);
+      const isEmboss = /(^|[^E])EMBOSS/.test(lineUpper.replace(/DEBOSS/g, ''));
       if (/ROKOK/.test(lineUpper)) return 'SCREEN PRINT ROKOK';
-      if (/SCREEN\s*PRINT|SILK\s*SCREEN|S\/P\b/.test(lineUpper)) return 'SCREEN PRINT';
+      if (/DIGITAL\s*PRINT/.test(lineUpper)) return 'DIGITAL PRINT';
+      if (isPrint && isDeboss) return 'PRINT + DEBOSS';
+      if (isPrint && isEmboss) return 'PRINT + EMBOSS';
+      if (/FUSION|FUSE\b|FUSING/.test(lineUpper)) return 'FUSION MOLD';
+      if (/SUBLIMATION/.test(lineUpper)) return 'SUBLIMATION';
+      if (isPrint) return 'PRINT';
       if (/EMBROID|EMB\b|STITCH\s*LOGO/.test(lineUpper)) return 'EMBROIDERY';
       if (/HIGH\s*FREQ|HF\s*WELD|\bHF\b/.test(lineUpper)) return 'HIGH FREQUENCY';
-      if (/DEBOSS|EMBOSS/.test(lineUpper)) return 'DEBOSS / EMBOSS';
+      if (isDeboss) return 'DEBOSS';
+      if (isEmboss) return 'EMBOSS';
       if (/HEAT\s*TRANSFER|NO\s*SEW/.test(lineUpper)) return 'HEAT TRANSFER';
       if (/SUBLIMATION/.test(lineUpper)) return 'SUBLIMATION';
       return defaultProcess || 'EMBROIDERY';
@@ -2804,14 +3117,15 @@
             <td class="bg-white p-0">
               <div class="flex items-center" data-picker-anchor>
                 <input id="${cellId}" type="text" value="${escapeHtml(card[field] || '')}" autocomplete="off"
-                  oninput="updateCardField(${artIdx}, ${cIdx}, '${field}', this.value)"
+                  oninput="updateCardField(${artIdx}, ${cIdx}, '${field}', this.value)${field === 'process' ? `; refreshFilterPicker(${artIdx}, ${cIdx}, 'process')` : ''}"
                   onfocus="openCellPicker(${artIdx}, ${cIdx}, '${field}')"
+                  onclick="openCellPicker(${artIdx}, ${cIdx}, '${field}')"
                   onchange="commitPickerCell(${artIdx}, ${cIdx}, '${field}', this)"
                   class="excel-cell-input text-[11px] font-bold uppercase flex-1 min-w-0" />
                 <button type="button" tabindex="-1"
                   onclick="openCellPicker(${artIdx}, ${cIdx}, '${field}')"
                   class="px-1.5 py-1 text-[10px] bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 border-l border-slate-200 cursor-pointer shrink-0"
-                  title="Select ${label === 'SIZE' ? 'size' : 'stage &amp; season'}">▾</button>
+                  title="Select ${label.toLowerCase()}">▾</button>
               </div>
             </td>
           `;
@@ -2932,8 +3246,8 @@
                   <tr>${buildPickerRow('STAGE/SEASON', 'stageSeason')}</tr>
                   <tr>${buildFieldRow('COMPONENT', 'component')}</tr>
                   <tr>${buildFieldRow('MATERIAL', 'material', true)}</tr>
+                  <tr>${buildPickerRow('PROCESS', 'process')}</tr>
                   <tr>${buildFieldRow('PROCESS COLOR', 'color', true)}</tr>
-                  <tr>${buildFieldRow('PROCESS', 'process')}</tr>
                   <tr>${buildFieldRow('QTY', 'qty')}</tr>
                   <tr>${supplierRow}</tr>
                   <tr>${artworkRow}</tr>
@@ -3247,8 +3561,8 @@
               ${buildRow('STAGE/SEASON', 'stageSeason')}
               ${buildRow('COMPONENT', 'component')}
               ${buildRow('MATERIAL', 'material', 'ep-row-mat', 'ep-val ep-val-sm')}
-              ${buildRow('PROCESS COLOR', 'color', 'ep-row-col', 'ep-val ep-val-sm')}
               ${buildRow('PROCESS', 'process')}
+              ${buildRow('PROCESS COLOR', 'color', 'ep-row-col', 'ep-val ep-val-sm')}
               ${buildRow('QTY', 'qty')}
               ${buildRow('SUPPLIER', 'supplier')}
               ${rowArt}
@@ -3349,8 +3663,8 @@
             { label: 'STAGE/SEASON', key: 'stageSeason', height: 16 },
             { label: 'COMPONENT', key: 'component', height: 16 },
             { label: 'MATERIAL', key: 'material', height: 32 },
-            { label: 'PROCESS COLOR', key: 'color', height: 28 },
             { label: 'PROCESS', key: 'process', height: 16 },
+            { label: 'PROCESS COLOR', key: 'color', height: 28 },
             { label: 'QTY', key: 'qty', height: 16 },
             { label: 'SUPPLIER', key: 'supplier', height: 16 }
           ];
@@ -3881,6 +4195,11 @@
     // =========================================================================
     // 13. BOOTSTRAP ON LOAD
     // =========================================================================
+    try {
+      // Each user's last chosen team header (the team list itself is shared)
+      const savedTeam = localStorage.getItem(SELECTED_TEAM_STORAGE_KEY);
+      document.getElementById('teamNameInput').value = savedTeam || appState.teams[0] || 'WATI TEAM';
+    } catch (e) { /* ignore */ }
     syncModelProfileSelectors();
     updateSummaryStats();
     refreshIcons();
