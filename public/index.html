@@ -542,7 +542,13 @@
           <i data-lucide="image" class="w-4 h-4 text-red-600"></i>
           <h2 class="text-xs sm:text-sm font-bold text-slate-800">Rendered Techpack Reference Pages (Optional Crop Tool)</h2>
         </div>
-        <span class="text-[11px] text-slate-500">Tip: Copy screenshots with Win+Shift+S and paste directly (Ctrl+V) into any Artwork Box above, or crop here</span>
+        <div class="flex items-center gap-3">
+          <span class="hidden md:inline text-[11px] text-slate-500">Tip: Copy screenshots with Win+Shift+S and paste directly (Ctrl+V) into any Artwork Box above, or crop here</span>
+          <button type="button" onclick="removeAllTechpackPages()" title="Remove all techpack pages (your article rows are kept)"
+            class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white hover:bg-red-50 text-red-700 border border-red-200 cursor-pointer">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Remove all pages
+          </button>
+        </div>
       </div>
       <div id="pdfPagesGrid" class="p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         <!-- Rendered PDF page thumbnails injected here -->
@@ -1710,10 +1716,14 @@
     function renderUploadedFileChips() {
       const bar = document.getElementById('uploadedFilesBar');
       if (!bar) return;
-      bar.innerHTML = appState.uploadedFiles.map(name => `
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+      bar.innerHTML = appState.uploadedFiles.map((name, idx) => `
+        <span class="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
           <i data-lucide="file-check-2" class="w-3.5 h-3.5 text-emerald-600"></i>
           <span>${escapeHtml(name)}</span>
+          <button type="button" onclick="removeUploadedFileChip(${idx})" title="Remove this techpack (your article rows are kept)"
+            class="ml-0.5 w-4 h-4 inline-flex items-center justify-center rounded-full text-slate-500 hover:bg-red-100 hover:text-red-700 cursor-pointer">
+            <i data-lucide="x" class="w-3 h-3"></i>
+          </button>
         </span>
       `).join('');
       refreshIcons();
@@ -2727,13 +2737,51 @@
         <div class="border border-slate-200 rounded-xl overflow-hidden bg-slate-50 flex flex-col">
           <div class="px-3 py-1.5 bg-slate-100 border-b border-slate-200 flex items-center justify-between text-[11px] font-bold text-slate-700">
             <span class="truncate">${escapeHtml(pg.fileName)}</span>
-            <span class="shrink-0 text-slate-500">Page ${pg.pageNum}</span>
+            <span class="shrink-0 flex items-center gap-2">
+              <span class="text-slate-500">Page ${pg.pageNum}</span>
+              <button type="button" onclick="removeTechpackFile(${idx})" title="Remove this techpack (your article rows are kept)"
+                class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white hover:bg-red-50 text-red-700 border border-red-200 text-[10px] font-semibold cursor-pointer">
+                <i data-lucide="x" class="w-3 h-3"></i> Remove
+              </button>
+            </span>
           </div>
           <div class="p-2 flex-1 flex items-center justify-center bg-white">
             <img src="${pg.dataUrl}" alt="Page ${pg.pageNum}" class="max-h-64 object-contain rounded border border-slate-100" />
           </div>
         </div>
       `).join('');
+      refreshIcons();
+    }
+
+    // Remove a used techpack's pages (and its file chip) without touching the article rows
+    function removeTechpackByName(fileName) {
+      appState.renderedPages = appState.renderedPages.filter(pg => pg.fileName !== fileName);
+      appState.uploadedFiles = appState.uploadedFiles.filter(name => name !== fileName);
+      appState.lastRawFiles = Array.from(appState.lastRawFiles || []).filter(f => f.name !== fileName);
+      renderUploadedFileChips();
+      renderPdfReferencePages();
+      renderSheet();
+      showToast(`Removed ${fileName}. Your article rows are kept.`, 'info');
+    }
+
+    function removeTechpackFile(pageIdx) {
+      const pg = appState.renderedPages[pageIdx];
+      if (pg) removeTechpackByName(pg.fileName);
+    }
+
+    function removeUploadedFileChip(chipIdx) {
+      const name = appState.uploadedFiles[chipIdx];
+      if (name) removeTechpackByName(name);
+    }
+
+    function removeAllTechpackPages() {
+      appState.renderedPages = [];
+      appState.uploadedFiles = [];
+      appState.lastRawFiles = [];
+      renderUploadedFileChips();
+      renderPdfReferencePages();
+      renderSheet();
+      showToast('Removed all techpack pages. Your article rows are kept.', 'info');
     }
 
     function openCropModal(artIdx, cardIdx) {
@@ -2753,7 +2801,10 @@
         `<option value="${idx}">${escapeHtml(pg.fileName)} — Page ${pg.pageNum}</option>`
       ).join('');
 
-      document.getElementById('cropSourceImg').src = appState.renderedPages[0].dataUrl;
+      const srcFile = appState.articles[artIdx]?.sourceFile;
+      const startIdx = Math.max(0, appState.renderedPages.findIndex(pg => pg.fileName === srcFile));
+      selector.value = String(startIdx);
+      document.getElementById('cropSourceImg').src = appState.renderedPages[startIdx].dataUrl;
       document.getElementById('cropSelection').classList.add('hidden');
       document.getElementById('applyCropBtn').disabled = true;
       document.getElementById('cropModal').classList.remove('hidden');
