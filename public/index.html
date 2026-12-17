@@ -1930,7 +1930,12 @@
             const nameItems = body.filter(it => it !== coloro && it !== codeItem && !COLORO_CODE_RE.test(it.str) &&
               !/^\([A-Z]{1,3}\)$/i.test(it.str) && it.y >= coloro.y - 0.5 && it.y - coloro.y <= Math.max(10, coloro.h * 4) &&
               it.x < (codeItem ? codeItem.x : x1));
-            const nameLine = groupIntoLines(nameItems).filter(l => l.y > coloro.y + 0.5 || l.items.every(i => i.x < coloro.x))[0];
+            // The colour name is the line nearest the COLORO label; a line with ":" is a
+            // material note (FLEX:, BACKER: ...) and never a colour name.
+            const nameLine = groupIntoLines(nameItems)
+              .filter(l => l.y > coloro.y + 0.5 || l.items.every(i => i.x < coloro.x))
+              .filter(l => !joinLineItems(l.items).includes(':'))
+              .sort((p, q) => Math.abs(p.y - coloro.y) - Math.abs(q.y - coloro.y))[0];
             colourName = nameLine ? joinLineItems(nameLine.items) : '';
             footerTop = Math.max(coloro.y + coloro.h, ...(nameLine ? [nameLine.y + nameLine.h] : []), ...(codeItem ? [codeItem.y + codeItem.h] : []));
           }
@@ -1966,7 +1971,15 @@
 
     function gridBoxMaterial(box) {
       const lines = box.lines.map(l => l.toUpperCase());
-      if (box.colourCode) lines.push(`(${box.colourName ? box.colourName + '/' : ''}${box.colourCode})`);
+      if (box.colourCode) {
+        let name = box.colourName;
+        if (!name) {
+          // Name not readable in the drawing: use the COLORO library if the code names one colour
+          const names = [...new Set((coloroByCode.get(normalizeColoroCode(box.colourCode)) || []).map(e => e.name))];
+          if (names.length === 1) name = names[0];
+        }
+        lines.push(`(${name ? name + '/' : ''}${box.colourCode})`);
+      }
       return lines.join('\n');
     }
 
