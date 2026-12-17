@@ -2409,6 +2409,66 @@
       return lines.sort((p, q) => q.y - p.y);
     }
 
+    // ---- Article numbers from the techpack header / kids table -----------------------
+    // Prefix + model + style, e.g. U9060AB1 or G2040XY (no dates like 2026DEC7: needs a letter first)
+    const ARTICLE_NO_RE = /^[A-Z]{1,2}\d{3,4}[A-Z0-9]{1,5}$/;
+    const SIZE_GROUP_LABEL_RE = /GRADE|PRE\b|INFANT|TODDLER|H\s*&\s*L|LACE|\bGS\b|\bPS\b|\bTD\b/i;
+
+    function findItemNumberLabels(items) {
+      const labels = [];
+      for (const line of groupIntoLines(items)) {
+        const its = [...line.items].sort((p, q) => p.x - q.x);
+        for (let i = 0; i < its.length; i++) {
+          const str = its[i].str.toUpperCase().replace(/\s+/g, ' ');
+          if (/^ITEM ?(NUMBER|NO\.?|#)$/.test(str)) {
+            labels.push(its[i]);
+          } else if (str === 'ITEM' && its[i + 1] && /^(NUMBER|NO\.?|#)$/i.test(its[i + 1].str)) {
+            const n = its[i + 1];
+            labels.push({ str: 'ITEM NUMBER', x: its[i].x, y: its[i].y, h: its[i].h, w: n.x + n.w - its[i].x });
+          }
+        }
+      }
+      return labels;
+    }
+
+    // Values listed under each "ITEM NUMBER" label: one in the header row, or several rows in
+    // the kids table (when the header says SEE TABLE). Each comes with its row's product label.
+    function findArticleNumbers(items) {
+      const found = [];
+      for (const label of findItemNumberLabels(items)) {
+        // Column headings on the label's row: a value belongs to the heading nearest its centre
+        const centre = it => it.x + it.w / 2;
+        const headings = items.filter(o => Math.abs(o.y - label.y) <= Math.max(1.5, label.h * 0.45) &&
+          !(o.x >= label.x - 0.5 && o.x + o.w <= label.x + label.w + 0.5));
+        const below = items.filter(it => {
+          if (it === label || it.y >= label.y - label.h * 0.3 || label.y - it.y > label.h * 14) return false;
+          const cx = centre(it);
+          if (cx < label.x - label.w * 0.6 || cx > label.x + label.w * 1.6) return false;
+          const d = Math.abs(cx - centre(label));
+          return !headings.some(hd => Math.abs(cx - centre(hd)) < d);
+        }).sort((p, q) => q.y - p.y);
+
+        let prevY = label.y, rowGap = 0;
+        for (const it of below) {
+          const gap = prevY - it.y;
+          if (!rowGap && gap > label.h * 3.5) break; // the value sits right under its label
+          if (rowGap && gap > rowGap * 2.5) break;   // end of the table column
+          const code = it.str.toUpperCase().replace(/\s+/g, '');
+          const isValue = ARTICLE_NO_RE.test(code) || /^SEE\s*TABLE$/i.test(it.str.trim());
+          if (!isValue) { if (rowGap) break; continue; }
+          if (!rowGap) rowGap = Math.max(gap, label.h);
+          prevY = it.y;
+          if (!ARTICLE_NO_RE.test(code) || found.some(f => f.code === code)) continue;
+          // Product label on the same row, left of the value (e.g. GRADE LACE, PRE H&L)
+          const rowLeft = items.filter(o => o !== it && Math.abs(o.y - it.y) <= Math.max(2, it.h * 0.6) && o.x + o.w <= it.x + 0.5)
+            .sort((p, q) => q.x - p.x)[0];
+          const rowLabel = rowLeft && SIZE_GROUP_LABEL_RE.test(rowLeft.str) ? rowLeft.str.toUpperCase().replace(/\s+/g, ' ') : '';
+          found.push({ code, label: rowLabel });
+        }
+      }
+      return found;
+    }
+
     function normalizeGridLabel(str) {
       return String(str || '').toUpperCase()
         .replace(/[\u2018\u2019\u0060\u00B4]/g, "'")
@@ -2517,10 +2577,15 @@
       return lines.join('\n');
     }
 
-    function buildArticleFromOfflineParse(fileName, allLines, profile, gridBoxes = []) {
+    // target: { code, label } from findArticleNumbers, or null to detect from file name / text
+    function buildArticleFromOfflineParse(fileName, allLines, profile, gridBoxes = [], target = null) {
       const fullText = allLines.join('\n');
-      const articleCode = detectArticleCode(fileName, fullText);
-      const sizeText = pickModelSize(profile, fileName, fullText);
+      const articleCode = target?.code || detectArticleCode(fileName, fullText);
+      // Size from the article's own prefix / product label first (kids techpacks cover several sizes)
+      const sizeHint = `${target?.label || ''} ${articleCode}`;
+      const sizeText = detectSizeRange(sizeHint, '') !== 'SAMPLE SIZE'
+        ? pickModelSize(profile, sizeHint, '')
+        : pickModelSize(profile, fileName, fullText);
       const stageSeason = detectStageSeason(fileName, fullText);
       const latestExample = (profile.examples && profile.examples.length)
         ? profile.examples[profile.examples.length - 1]
@@ -2568,6 +2633,7 @@
       return {
         id: 'art_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
         sourceFile: fileName,
+        variant: target?.label || '',
         modelName: profile.name,
         cards
       };
@@ -2589,6 +2655,7 @@
 
       appState.lastRawFiles = files;
       let extractedCount = 0;
+      let blockCount = 0;
 
       for (let fIdx = 0; fIdx < files.length; fIdx++) {
         const file = files[fIdx];
@@ -2611,6 +2678,7 @@
 
           const allLines = [];
           const gridBoxes = [];
+          const articleNumbers = [];
           const totalPages = pdf.numPages;
           const scanPages = Math.min(totalPages, MAX_PDF_PAGES);
           if (totalPages > MAX_PDF_PAGES) {
@@ -2625,7 +2693,11 @@
             const textContent = await page.getTextContent();
             const lines = extractSpatialLines(textContent);
             allLines.push(...lines);
-            gridBoxes.push(...findComponentBoxes(toPositionedItems(textContent)));
+            const positioned = toPositionedItems(textContent);
+            gridBoxes.push(...findComponentBoxes(positioned));
+            for (const a of findArticleNumbers(positioned)) {
+              if (!articleNumbers.some(x => x.code === a.code)) articleNumbers.push(a);
+            }
 
             // Render up to first 6 pages per PDF for the Cropper & Reference Gallery
             if (pageNum <= 6) {
@@ -2652,8 +2724,11 @@
             syncModelProfileSelectors();
           }
 
-          const articleBlock = buildArticleFromOfflineParse(file.name, allLines, matchedProfile, gridBoxes);
-          appState.articles.push(articleBlock);
+          // One block per article number (kids techpacks list several, e.g. Grade lace / Pre lace / Pre H&L)
+          for (const target of (articleNumbers.length ? articleNumbers : [null])) {
+            appState.articles.push(buildArticleFromOfflineParse(file.name, allLines, matchedProfile, gridBoxes, target));
+            blockCount++;
+          }
           if (!appState.uploadedFiles.includes(file.name)) {
             appState.uploadedFiles.push(file.name);
           }
@@ -2670,7 +2745,7 @@
 
       if (extractedCount > 0) {
         setExtractionProgress(100, `Extracted ${extractedCount} PDF techpack(s) locally`, 'done');
-        setUploadBanner(`Successfully extracted ${extractedCount} article block(s) using 100% offline parser. Click any cell to edit or paste artwork (Ctrl+V).`, 'success', true);
+        setUploadBanner(`Successfully extracted ${blockCount} article block(s) from ${extractedCount} techpack(s) using 100% offline parser. Click any cell to edit or paste artwork (Ctrl+V).`, 'success', true);
         showToast(`Extracted ${extractedCount} PDF techpack(s)!`, 'success');
       } else {
         setExtractionProgress(100, `Finished reading PDF(s) — 0 article blocks extracted.`, 'stopped');
@@ -3200,7 +3275,7 @@
                   Page ${pageNum} · Slot ${slotNum}/5
                 </span>
                 <span class="font-bold">${escapeHtml(art.cards[0]?.article || 'ARTICLE')}</span>
-                <span class="text-slate-400 text-[11px]">(${cards.length} components${art.sourceFile ? ` · ${escapeHtml(art.sourceFile)}` : ''})</span>
+                <span class="text-slate-400 text-[11px]">(${cards.length} components${art.sourceFile ? ` · ${escapeHtml(art.sourceFile)}` : ''}${art.variant ? ` · ${escapeHtml(art.variant)}` : ''})</span>
               </div>
 
               <div class="flex flex-wrap items-center gap-1.5">
