@@ -3223,8 +3223,13 @@
       try {
         let list = [];
         if (firestoreDb) {
-          const snap = await firestoreDb.collection('coloro_colors').get();
-          list = snap.docs.map(d => d.data());
+          try {
+            const snap = await firestoreDb.collection('coloro_colors').get();
+            list = snap.docs.map(d => d.data());
+          } catch (err) {
+            // e.g. permission-denied before the shared-data rules are published: use the sheet
+            console.warn('Could not read coloro_colors from Firestore, using the Google Sheet:', err);
+          }
         }
         if (!list.length) list = await loadColoroFromSheet();
         if (list.length) {
