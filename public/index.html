@@ -2412,7 +2412,7 @@
     // ---- Article numbers from the techpack header / kids table -----------------------
     // Prefix + model + style, e.g. U9060AB1 or G2040XY (no dates like 2026DEC7: needs a letter first)
     const ARTICLE_NO_RE = /^[A-Z]{1,2}\d{3,4}[A-Z0-9]{1,5}$/;
-    const SIZE_GROUP_LABEL_RE = /GRADE|PRE\b|INFANT|TODDLER|H\s*&\s*L|LACE|\bGS\b|\bPS\b|\bTD\b/i;
+    const SIZE_GROUP_LABEL_RE = /GRADE|PRE\b|INFANT|TODDLER|H\s*&\s*L|HOOK|LACE|\bGS\b|\bPS\b|\bTD\b/i;
 
     function findItemNumberLabels(items) {
       const labels = [];
@@ -2459,14 +2459,34 @@
           if (!rowGap) rowGap = Math.max(gap, label.h);
           prevY = it.y;
           if (!ARTICLE_NO_RE.test(code) || found.some(f => f.code === code)) continue;
-          // Product label on the same row, left of the value (e.g. GRADE LACE, PRE H&L)
-          const rowLeft = items.filter(o => o !== it && Math.abs(o.y - it.y) <= Math.max(2, it.h * 0.6) && o.x + o.w <= it.x + 0.5)
-            .sort((p, q) => q.x - p.x)[0];
-          const rowLabel = rowLeft && SIZE_GROUP_LABEL_RE.test(rowLeft.str) ? rowLeft.str.toUpperCase().replace(/\s+/g, ' ') : '';
+          // Product label anywhere on the same row (e.g. GRADE LACE, PRE H&L), nearest first
+          const rowItem = items.filter(o => o !== it && Math.abs(o.y - it.y) <= Math.max(2, it.h * 0.6) && SIZE_GROUP_LABEL_RE.test(o.str))
+            .sort((p, q) => Math.abs(centre(p) - centre(it)) - Math.abs(centre(q) - centre(it)))[0];
+          const rowLabel = rowItem ? rowItem.str.toUpperCase().replace(/\s+/g, ' ') : '';
           found.push({ code, label: rowLabel });
         }
       }
       return found;
+    }
+
+    // Kids techpacks list one article per size group. They go in ONE slot, in the order
+    // grade lace / pre lace / pre H&L, joined by "/". A code with the same prefix + model as
+    // the one before it is written as its 3-character style only:
+    // [G1111AA, P1111BB, P1112CC] -> "G1111AA/P1111BB/2CC"
+    function kidsArticleRank(a) {
+      const label = a.label || '';
+      if (/GRADE|\bGS\b/.test(label)) return 0;
+      if (/PRE\b|\bPS\b/.test(label)) return /H\s*&\s*L|HOOK/.test(label) ? 2 : 1;
+      if (/INFANT|TODDLER|\bTD\b/.test(label)) return 3;
+      return { G: 0, P: 1, I: 3 }[a.code[0]] ?? 4;
+    }
+
+    function combineArticleNumbers(list) {
+      const sorted = list.map((a, i) => ({ ...a, i }))
+        .sort((p, q) => kidsArticleRank(p) - kidsArticleRank(q) || p.i - q.i);
+      const base = code => code.slice(0, -3); // prefix + model, e.g. P111 of P1112CC
+      const code = sorted.map((a, i) => (i > 0 && base(a.code) === base(sorted[i - 1].code)) ? a.code.slice(-3) : a.code).join('/');
+      return { code, label: sorted.map(a => a.label).filter(Boolean).join(' / ') };
     }
 
     function normalizeGridLabel(str) {
@@ -2724,11 +2744,10 @@
             syncModelProfileSelectors();
           }
 
-          // One block per article number (kids techpacks list several, e.g. Grade lace / Pre lace / Pre H&L)
-          for (const target of (articleNumbers.length ? articleNumbers : [null])) {
-            appState.articles.push(buildArticleFromOfflineParse(file.name, allLines, matchedProfile, gridBoxes, target));
-            blockCount++;
-          }
+          // Kids techpacks list several article numbers (grade lace / pre lace / pre H&L): one block, one combined article
+          const target = articleNumbers.length > 1 ? combineArticleNumbers(articleNumbers) : (articleNumbers[0] || null);
+          appState.articles.push(buildArticleFromOfflineParse(file.name, allLines, matchedProfile, gridBoxes, target));
+          blockCount++;
           if (!appState.uploadedFiles.includes(file.name)) {
             appState.uploadedFiles.push(file.name);
           }
