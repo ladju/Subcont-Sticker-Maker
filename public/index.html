@@ -3122,7 +3122,7 @@
     });
 
     // =========================================================================
-    // 12B. COLORO COLOUR SUGGESTIONS & AUTO-CORRECT FOR THE "PROCESS COLOR" CELL
+    // 12B. COLORO COLOUR SUGGESTIONS & AUTO-CORRECT (PROCESS COLOR + MATERIAL CELLS)
     // =========================================================================
     // Colours come from the shared Firestore collection `coloro_colors` (see DATA.md),
     // cached in localStorage so suggestions appear instantly and work offline.
@@ -3289,24 +3289,48 @@
     // --- Suggestion menu ---------------------------------------------------
     const colorSuggest = { el: null, items: [], active: 0, target: null };
 
+    // PROCESS COLOR: the whole cell holds colours. MATERIAL: colours go in brackets,
+    // e.g. "RP: P262WKA (AURA/127-42-32)", so only text inside "(...)" is suggested/corrected.
+    const COLOR_CELL_RE = /^cell_(\d+)_(\d+)_(color|material)$/;
+
     function isColorCell(el) {
-      return !!(el && el.tagName === 'TEXTAREA' && /^cell_\d+_\d+_color$/.test(el.id));
+      return !!(el && el.tagName === 'TEXTAREA' && COLOR_CELL_RE.test(el.id));
+    }
+
+    function colorCellField(el) {
+      return el.id.match(COLOR_CELL_RE)[3];
     }
 
     function commitColorCell(el) {
-      const [, artIdx, cardIdx] = el.id.match(/^cell_(\d+)_(\d+)_color$/);
-      updateCardField(Number(artIdx), Number(cardIdx), 'color', el.value);
+      const [, artIdx, cardIdx, field] = el.id.match(COLOR_CELL_RE);
+      updateCardField(Number(artIdx), Number(cardIdx), field, el.value);
     }
 
-    // The comma/newline-separated part of the cell the caret is in
+    // The part of the cell being typed at the caret, or null where no colour is expected:
+    // PROCESS COLOR: the comma/newline-separated part. MATERIAL: the inside of an open "(".
     function currentColorSegment(el) {
       const value = el.value;
       const caret = el.selectionStart ?? value.length;
       const before = value.slice(0, caret);
+      if (colorCellField(el) === 'material') {
+        const open = before.lastIndexOf('(');
+        if (open === -1 || /[)\n]/.test(before.slice(open + 1))) return null;
+        const afterIdx = value.slice(caret).search(/[),\n]/);
+        const end = afterIdx === -1 ? value.length : caret + afterIdx;
+        return { start: open + 1, end, text: value.slice(open + 1, end) };
+      }
       const start = Math.max(before.lastIndexOf(','), before.lastIndexOf('\n')) + 1;
       const afterIdx = value.slice(caret).search(/[,\n]/);
       const end = afterIdx === -1 ? value.length : caret + afterIdx;
       return { start, end, text: value.slice(start, end) };
+    }
+
+    // Auto-correct a whole cell when leaving it
+    function autocorrectColorCell(el) {
+      if (colorCellField(el) === 'material') {
+        return el.value.replace(/\(([^()\n]*)\)/g, (m, inner) => `(${autocorrectColoroSegment(inner)})`);
+      }
+      return el.value.split(/([,\n])/).map(part => /^[,\n]$/.test(part) ? part : autocorrectColoroSegment(part)).join('');
     }
 
     function hideColorSuggestions() {
@@ -3338,6 +3362,7 @@
 
     function showColorSuggestions(el) {
       const seg = currentColorSegment(el);
+      if (!seg) { hideColorSuggestions(); return; }
       const matches = findColoroMatches(seg.text);
       if (!matches.length || (matches.length === 1 && formatColoroLabel(matches[0]) === seg.text.trim().toUpperCase())) {
         hideColorSuggestions();
@@ -3361,10 +3386,13 @@
       const entry = colorSuggest.items[idx];
       if (!el || !entry) return;
       const seg = currentColorSegment(el);
+      if (!seg) { hideColorSuggestions(); return; }
       const lead = seg.text.match(/^\s*/)[0];
+      // In MATERIAL, close the bracket if it isn't closed yet
+      const close = colorCellField(el) === 'material' && el.value[seg.end] !== ')' ? ')' : '';
       const label = formatColoroLabel(entry);
-      el.value = el.value.slice(0, seg.start) + lead + label + el.value.slice(seg.end);
-      const caret = seg.start + lead.length + label.length;
+      el.value = el.value.slice(0, seg.start) + lead + label + close + el.value.slice(seg.end);
+      const caret = seg.start + lead.length + label.length + (close ? 1 : el.value[seg.start + lead.length + label.length] === ')' ? 1 : 0);
       el.setSelectionRange(caret, caret);
       commitColorCell(el);
       hideColorSuggestions();
@@ -3400,7 +3428,7 @@
       sheet.addEventListener('focusout', (e) => {
         if (!isColorCell(e.target)) return;
         hideColorSuggestions();
-        const corrected = e.target.value.split(/([,\n])/).map(part => /^[,\n]$/.test(part) ? part : autocorrectColoroSegment(part)).join('');
+        const corrected = autocorrectColorCell(e.target);
         if (corrected !== e.target.value) {
           e.target.value = corrected;
           commitColorCell(e.target);

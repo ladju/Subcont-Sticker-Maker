@@ -37,7 +37,8 @@ The same colour can appear in more than one season, so there is one
 ## Apps using this data
 
 - **Subcont Sticker Maker** (`public/index.html`): suggestions and auto-correct
-  in the PROCESS COLOR cell, written as `NAME/CODE` (e.g. `AURA/127-42-32`).
+  in the PROCESS COLOR cell, and inside brackets in the MATERIAL cell, written
+  as `NAME/CODE` (e.g. `AURA/127-42-32`, or `RP: P262WKA (AURA/127-42-32)`).
   It caches the colours in the browser (re-read at most every 6 hours) and
   bakes them into the Offline Bundle. Until `coloro_colors` has data, it reads
   the Google Sheet instead.
