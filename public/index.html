@@ -2744,10 +2744,15 @@
             syncModelProfileSelectors();
           }
 
-          // Kids techpacks list several article numbers (grade lace / pre lace / pre H&L): one block, one combined article
-          const target = articleNumbers.length > 1 ? combineArticleNumbers(articleNumbers) : (articleNumbers[0] || null);
-          appState.articles.push(buildArticleFromOfflineParse(file.name, allLines, matchedProfile, gridBoxes, target));
-          blockCount++;
+          // Kids techpacks list several article numbers: grade lace / pre lace / pre H&L share one block
+          // (one combined article); infant articles (I prefix, often on page 2) get their own block.
+          const isInfant = a => kidsArticleRank(a) === 3;
+          const groups = [articleNumbers.filter(a => !isInfant(a)), articleNumbers.filter(isInfant)].filter(g => g.length);
+          for (const group of (groups.length ? groups : [[]])) {
+            const target = group.length > 1 ? combineArticleNumbers(group) : (group[0] || null);
+            appState.articles.push(buildArticleFromOfflineParse(file.name, allLines, matchedProfile, gridBoxes, target));
+            blockCount++;
+          }
           if (!appState.uploadedFiles.includes(file.name)) {
             appState.uploadedFiles.push(file.name);
           }
