@@ -306,7 +306,7 @@
               <span id="cloudSyncText">Sync: Connecting...</span>
             </span>
           </div>
-          <p class="text-xs text-slate-400">Auto-detects New Balance techpacks into standardized A4 Subcontract Sheets (5, 6, or more components)</p>
+          <p class="text-xs text-slate-400">Build standardized A4 Subcontract Sheets by hand, or auto-fill them from New Balance techpacks (optional)</p>
         </div>
       </div>
 
@@ -374,17 +374,24 @@
           <div class="w-11 h-11 rounded-full bg-red-50 text-red-600 flex items-center justify-center mb-2 border border-red-100">
             <i data-lucide="upload-cloud" class="w-6 h-6"></i>
           </div>
-          <p class="text-sm font-bold text-slate-800">Drag & drop New Balance PDF techpacks anywhere on this page, or select files below</p>
-          <p class="text-xs text-slate-500 mt-1">Supports single or batch multi-PDF extraction (e.g., G9060, U9060, 204L, Grade/Pre/Infant sheets)</p>
+          <p class="text-sm font-bold text-slate-800 flex flex-wrap items-center justify-center gap-2">
+            <span>Auto-fill from a techpack PDF</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-500 border border-slate-200">Optional</span>
+          </p>
+          <p class="text-xs text-slate-500 mt-1">No techpack? Skip this and type the sheet by hand. Or drop PDFs anywhere on the page to auto-fill (e.g., G9060, U9060, 204L, Grade/Pre/Infant sheets).</p>
 
           <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <button type="button" onclick="startManualArticle()"
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-sm transition cursor-pointer">
+              <i data-lucide="pencil" class="w-4 h-4"></i>
+              <span>Enter Manually (No PDF)</span>
+            </button>
             <label for="pdfFileInput"
-              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white shadow-sm transition cursor-pointer">
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-red-50 text-red-700 border border-red-200 transition cursor-pointer">
               <i data-lucide="folder-open" class="w-4 h-4"></i>
               <span>Choose PDF File(s)</span>
             </label>
-            <input type="file" id="pdfFileInput" multiple accept=".pdf,application/pdf"
-              class="text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-slate-300 file:text-xs file:font-semibold file:bg-slate-50 file:text-slate-700 hover:file:bg-slate-100 cursor-pointer" />
+            <input type="file" id="pdfFileInput" multiple accept=".pdf,application/pdf" class="hidden" />
           </div>
         </div>
 
@@ -498,15 +505,20 @@
         <div class="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
           <i data-lucide="file-text" class="w-7 h-7"></i>
         </div>
-        <h3 class="text-sm font-bold text-slate-800">No Techpack Articles Loaded Yet</h3>
+        <h3 class="text-sm font-bold text-slate-800">No Articles Yet</h3>
         <p class="text-xs text-slate-500 max-w-md mx-auto mt-1">
-          Select or drop one or more New Balance PDF techpacks above (runs 100% locally &amp; offline with your Model Rules — no internet or API key required), or click <strong>Load 5-Block Sample</strong>.
+          Start a sheet by hand: click <strong>Add Blank Article</strong> and type into the cells. A techpack PDF is optional; upload one only if you want the cells auto-filled from your Model Rules.
         </p>
         <div class="mt-4 flex flex-wrap justify-center gap-2">
+          <button type="button" onclick="startManualArticle()"
+            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-xs transition cursor-pointer">
+            <i data-lucide="plus-square" class="w-3.5 h-3.5"></i>
+            <span>Add Blank Article</span>
+          </button>
           <label for="pdfFileInput"
-            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white shadow-xs transition cursor-pointer">
+            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-red-50 text-red-700 border border-red-200 transition cursor-pointer">
             <i data-lucide="upload" class="w-3.5 h-3.5"></i>
-            <span>Upload Techpack PDF</span>
+            <span>Upload Techpack PDF (Optional)</span>
           </label>
           <button type="button" onclick="document.getElementById('loadSampleBtn').click()"
             class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer">
@@ -770,10 +782,13 @@
     // =========================================================================
     // 1. INITIALIZATION, MODEL PROFILES & APPLICATION STATE
     // =========================================================================
+    // PDF.js needs its worker script. The hosted page loads it from the same pinned CDN version.
+    // The Offline Bundle inlines the worker (defining window.pdfjsWorker), so PDF.js runs it
+    // in-thread and never fetches this URL, which is what makes PDF reading work with no internet.
+    const PDFJS_WORKER_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const PDFJS_WORKER_INTEGRITY = 'sha384-SnzOobpRMLXZ52iJvZm/C0fYw0OQemTXzTjIsdsfMcrCtCEe9qgzxTd3RSklO5x2';
     if (window.pdfjsLib) {
-      // Setting workerSrc to empty string forces PDF.js into reliable in-thread mode
-      // so it works seamlessly inside sandboxed previews, file://, and offline PCs.
-      pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+      pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
     }
 
     const DEFAULT_SUPPLIERS = ['CBMJ', 'INHOUSE'];
@@ -2688,11 +2703,20 @@
       };
     }
 
-    document.getElementById('addBlankArticleBtn').addEventListener('click', () => {
+    function startManualArticle() {
       appState.articles.push(createBlankArticleBlock());
       renderSheet();
-      showToast('Added blank article block.', 'info');
-    });
+      const newIdx = appState.articles.length - 1;
+      const firstCell = document.getElementById(`cell_${newIdx}_0_article`);
+      if (firstCell) {
+        firstCell.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        firstCell.focus({ preventScroll: true });
+        firstCell.select();
+      }
+      showToast('Added blank article block. Type directly into the cells.', 'info');
+    }
+
+    document.getElementById('addBlankArticleBtn').addEventListener('click', startManualArticle);
 
     document.getElementById('clearAllBtn').addEventListener('click', () => {
       appState.articles = [];
@@ -2792,7 +2816,7 @@
 
     document.getElementById('printDirectBtn').addEventListener('click', () => {
       if (!appState.articles.length) {
-        showToast('Add or extract at least 1 article block before printing.', 'warning');
+        showToast('Add at least 1 article block (Add Blank Article) before printing.', 'warning');
         return;
       }
       buildExactPrintSheet();
@@ -2802,9 +2826,25 @@
     // =========================================================================
     // 11. EXCELJS .XLSX EXPORT (DYNAMIC COLUMNS + EMBEDDED ARTWORK)
     // =========================================================================
+    // Excel only displays PNG/JPEG reliably: re-encode WEBP and GIF (first frame) as PNG.
+    async function artworkForExcel(dataUrl) {
+      const direct = /^data:image\/(png|jpe?g);base64,/i.exec(dataUrl);
+      if (direct) {
+        return { base64: dataUrl, extension: direct[1].toLowerCase() === 'png' ? 'png' : 'jpeg' };
+      }
+      const img = new Image();
+      img.src = dataUrl;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.getContext('2d').drawImage(img, 0, 0);
+      return { base64: canvas.toDataURL('image/png'), extension: 'png' };
+    }
+
     document.getElementById('exportExcelBtn').addEventListener('click', async () => {
       if (!appState.articles.length) {
-        showToast('Add or extract at least 1 article block before exporting.', 'warning');
+        showToast('Add at least 1 article block (Add Blank Article) before exporting.', 'warning');
         return;
       }
       if (!window.ExcelJS) {
@@ -2889,23 +2929,24 @@
           // Row 11: Artwork Row
           const artRowNum = blockStartRow + 10;
           ws.getRow(artRowNum).height = 88;
-          cards.forEach((card, cIdx) => {
+          for (let cIdx = 0; cIdx < cards.length; cIdx++) {
+            const card = cards[cIdx];
             const c1 = cIdx * 2 + 1;
             const c2 = cIdx * 2 + 2;
             ws.mergeCells(artRowNum, c1, artRowNum, c2);
             ws.getCell(artRowNum, c1).border = thinBorder;
             ws.getCell(artRowNum, c2).border = thinBorder;
 
-            if (card.artwork && card.artwork.startsWith('data:image/')) {
-              const ext = card.artwork.includes('image/jpeg') ? 'jpeg' : 'png';
-              const imgId = workbook.addImage({ base64: card.artwork, extension: ext });
+            if (isSafeArtworkDataUrl(card.artwork)) {
+              const { base64, extension } = await artworkForExcel(card.artwork);
+              const imgId = workbook.addImage({ base64, extension });
               ws.addImage(imgId, {
                 tl: { col: c1 - 1 + 0.15, row: artRowNum - 1 + 0.08 },
                 br: { col: c2 - 0.15, row: artRowNum - 0.08 },
                 editAs: 'oneCell'
               });
             }
-          });
+          }
 
           currentRow += 11;
         }
@@ -3008,24 +3049,39 @@
           '} catch(e) {}' +
           closeScript;
 
-        // Attempt to inline PDF.js, ExcelJS, and Lucide for true air-gapped offline execution
+        // Inline PDF.js (plus its worker), ExcelJS, and Lucide for true air-gapped offline execution.
+        // Each download is checked against the same SRI hash the page itself loads with.
+        const fetchVerifiedScript = async (src, integrity) => {
+          try {
+            const resp = await fetch(src, integrity ? { integrity } : undefined);
+            if (!resp.ok) return null;
+            return (await resp.text()).replace(scriptCloseRe, '<\\/script>');
+          } catch (e) {
+            return null;
+          }
+        };
+
+        const missingLibs = [];
+        const workerCode = await fetchVerifiedScript(PDFJS_WORKER_URL, PDFJS_WORKER_INTEGRITY);
+        if (!workerCode) missingLibs.push('PDF.js worker');
+
         const cdnScripts = [
-          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
-          'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js',
-          'https://unpkg.com/lucide@1.89.0/dist/umd/lucide.min.js'
+          { name: 'PDF.js', src: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', withWorker: true },
+          { name: 'ExcelJS', src: 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js' },
+          { name: 'Lucide icons', src: 'https://unpkg.com/lucide@1.89.0/dist/umd/lucide.min.js' }
         ];
 
-        for (const src of cdnScripts) {
-          try {
-            const resp = await fetch(src);
-            if (resp.ok) {
-              const code = (await resp.text()).replace(scriptCloseRe, '<\\/script>');
-              const tagRe = new RegExp(`<script\\b[^>]*\\bsrc=["']${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*><\\/script>`, 'i');
-              htmlDoc = htmlDoc.replace(tagRe, () => `<script>${code}${closeScript}`);
-            }
-          } catch (e) {
-            // Keep CDN tag if offline during bundle creation
+        for (const lib of cdnScripts) {
+          const integrity = document.querySelector(`script[src="${lib.src}"]`)?.integrity || '';
+          const code = await fetchVerifiedScript(lib.src, integrity);
+          if (!code) {
+            // Keep the CDN tag so the bundle still works when that PC is online
+            missingLibs.push(lib.name);
+            continue;
           }
+          const extra = lib.withWorker && workerCode ? `<script>${workerCode}${closeScript}` : '';
+          const tagRe = new RegExp(`<script\\b[^>]*\\bsrc=["']${lib.src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*><\\/script>`, 'i');
+          htmlDoc = htmlDoc.replace(tagRe, () => `<script>${code}${closeScript}${extra}`);
         }
 
         htmlDoc = htmlDoc.replace('<head>', () => `<head>\n${bakedStateScript}`);
@@ -3037,7 +3093,11 @@
         a.download = 'Parkland_Techpack_Subcont_OFFLINE.html';
         a.click();
         URL.revokeObjectURL(url);
-        showToast('Downloaded Parkland_Techpack_Subcont_OFFLINE.html (with your Model Rules baked in)!', 'success');
+        if (missingLibs.length) {
+          showToast(`Offline bundle downloaded, but ${missingLibs.join(', ')} could not be included, so it still needs internet for those parts. Connect and try again for a fully offline copy.`, 'warning');
+        } else {
+          showToast('Downloaded Parkland_Techpack_Subcont_OFFLINE.html (with your Model Rules baked in)!', 'success');
+        }
       } catch (err) {
         showToast('Offline bundle error: ' + err.message, 'error');
       } finally {
