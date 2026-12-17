@@ -34,6 +34,14 @@ controlled by `firestore.rules`.
 The same colour can appear in more than one season, so there is one
 `coloro_colors` document per colour per season.
 
+## Apps using this data
+
+- **Subcont Sticker Maker** (`public/index.html`): suggestions and auto-correct
+  in the PROCESS COLOR cell, written as `NAME/CODE` (e.g. `AURA/127-42-32`).
+  It caches the colours in the browser (re-read at most every 6 hours) and
+  bakes them into the Offline Bundle. Until `coloro_colors` has data, it reads
+  the Google Sheet instead.
+
 ## Reading the colour library in a new web app
 
 ```html
