@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>Shared Data Import (Admin)</title>
+  <link rel="stylesheet" href="../tailwind.css" />
+  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-app-compat.js"
+    integrity="sha384-4DnN3LMk363cZnO0ZZ+46dvN6+1On5ODUbq/68J4ZeSDAghncVXodw2jecSmTyAe"
+    crossorigin="anonymous"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-auth-compat.js"
+    integrity="sha384-XkNx6yfzInowq3eeLw+tOjPN3eJZ5kjET5iIbCABcI8RkLWOr6XAtva7++KOxiqp"
+    crossorigin="anonymous"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore-compat.js"
+    integrity="sha384-OWv+RYFfLxKnRm2S6RYMcxn1Un3vxC0dbSWy7XC9DKsJGGHMWBCbDV27k62l/2XK"
+    crossorigin="anonymous"></script>
+  <style>
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #f1f5f9; color: #0f172a; }
+  </style>
+</head>
+<body class="min-h-screen">
+  <header class="bg-slate-900 text-white">
+    <div class="max-w-4xl mx-auto px-4 py-4">
+      <h1 class="text-lg font-bold">Shared Data Import <span class="text-xs font-semibold text-slate-400">(Admin)</span></h1>
+      <p class="text-xs text-slate-400">Copies the COLORO colour library, staff list and borrow log from the Google Sheet into Firebase, where all apps can use them.</p>
+    </div>
+  </header>
+
+  <main class="max-w-4xl mx-auto px-4 py-6 space-y-4">
+    <!-- Step 1: Sign in -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+      <h2 class="text-sm font-bold">1. Sign in as an admin</h2>
+      <div id="signedOut" class="space-y-2">
+        <button type="button" id="signInBtn" class="px-4 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer">Sign in with Google</button>
+      </div>
+      <div id="signedIn" class="hidden space-y-2 text-xs">
+        <div>Signed in as <strong id="userEmail"></strong> · <button type="button" id="signOutBtn" class="text-blue-600 hover:underline cursor-pointer">Sign out</button></div>
+        <div id="adminOk" class="hidden px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">You are an admin. You can import.</div>
+        <div id="adminMissing" class="hidden px-3 py-2 rounded-lg bg-amber-50 text-amber-900 border border-amber-200 space-y-1">
+          <div class="font-semibold">You are not an admin yet.</div>
+          <div>In the Firebase console, open <strong>Firestore Database</strong>, start a collection named <code class="font-mono">admins</code>, and add a document whose <strong>Document ID</strong> is your user ID below (no fields needed). Then reload this page.</div>
+          <div class="flex items-center gap-2">
+            <code id="userUid" class="font-mono px-2 py-1 bg-white border border-amber-200 rounded select-all"></code>
+            <button type="button" id="copyUidBtn" class="px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white font-semibold cursor-pointer">Copy</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 2: Load from sheet -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+      <h2 class="text-sm font-bold">2. Load the data from the Google Sheet</h2>
+      <p class="text-xs text-slate-500">The sheet must be shared as "Anyone with the link can view". Nothing is written yet.</p>
+      <button type="button" id="loadBtn" class="px-4 py-2 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-white cursor-pointer">Load from Google Sheet</button>
+      <div id="preview" class="hidden space-y-3 text-xs"></div>
+    </section>
+
+    <!-- Step 3: Import -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+      <h2 class="text-sm font-bold">3. Import into Firebase</h2>
+      <p class="text-xs text-slate-500">Colours and staff are added or updated (safe to run again). Borrow-log entries that are already in Firebase are skipped, so nothing is duplicated. Nothing is deleted.</p>
+      <button type="button" id="importBtn" disabled class="px-4 py-2 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white cursor-pointer">Import into Firebase</button>
+      <div id="status" class="text-xs font-semibold text-slate-700"></div>
+    </section>
+  </main>
+
+  <script>
+    // ---------------------------------------------------------------------
+    // Configuration
+    // ---------------------------------------------------------------------
+    const FIREBASE_CONFIG = {
+      projectId: 'subcont-sticker-maker-d6cf4',
+      appId: '1:959449520061:web:1c8ed4ade1ac22ab4964d4',
+      storageBucket: 'subcont-sticker-maker-d6cf4.firebasestorage.app',
+      apiKey: 'AIzaSyDVcPXTN_gW5YZpMYdzbBHUg9wLIaGTyGM',
+      authDomain: 'subcont-sticker-maker-d6cf4.firebaseapp.com',
+      messagingSenderId: '959449520061'
+    };
+
+    // Google Sheet "COLORO ALL SEASON" and the gid of each tab
+    const SHEET_ID = '1MDfhUOz-hzgiYDBcOYUFp4xv9tC8PD0SFZLjITPfQFU';
+    const SHEET_TABS = { colors: '959748163', borrowLog: '100001', staff: '100002' };
+    const BATCH_SIZE = 400; // Firestore allows 500 writes per batch
+
+    firebase.initializeApp(FIREBASE_CONFIG);
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+
+    // Local testing against the Firebase emulators: http://localhost/...?emulator=1
+    if (['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('emulator')) {
+      auth.useEmulator('http://127.0.0.1:9099');
+      db.useEmulator('127.0.0.1', 8080);
+    }
+
+    const $ = (id) => document.getElementById(id);
+    let isAdmin = false;
+    let loaded = null; // { colors, staff, borrow, warnings }
+
+    function escapeHtml(str) {
+      return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function setStatus(text, tone = 'info') {
+      const el = $('status');
+      el.textContent = text;
+      el.className = 'text-xs font-semibold ' + ({ info: 'text-slate-700', success: 'text-emerald-700', error: 'text-red-700' }[tone] || 'text-slate-700');
+    }
+
+    function refreshImportButton() {
+      $('importBtn').disabled = !(isAdmin && loaded);
+    }
+
+    // ---------------------------------------------------------------------
+    // Step 1: Auth
+    // ---------------------------------------------------------------------
+    $('signInBtn').addEventListener('click', async () => {
+      try {
+        await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+      } catch (err) {
+        setStatus('Sign-in failed: ' + err.message, 'error');
+      }
+    });
+    $('signOutBtn').addEventListener('click', () => auth.signOut());
+    $('copyUidBtn').addEventListener('click', () => navigator.clipboard.writeText($('userUid').textContent));
+
+    auth.onAuthStateChanged(async (user) => {
+      isAdmin = false;
+      $('signedOut').classList.toggle('hidden', !!user);
+      $('signedIn').classList.toggle('hidden', !user);
+      $('adminOk').classList.add('hidden');
+      $('adminMissing').classList.add('hidden');
+      if (user) {
+        $('userEmail').textContent = user.email || user.uid;
+        $('userUid').textContent = user.uid;
+        try {
+          const snap = await db.collection('admins').doc(user.uid).get();
+          isAdmin = snap.exists;
+        } catch (err) {
+          isAdmin = false;
+        }
+        $(isAdmin ? 'adminOk' : 'adminMissing').classList.remove('hidden');
+      }
+      refreshImportButton();
+    });
+
+    // ---------------------------------------------------------------------
+    // Step 2: Load + parse the sheet
+    // ---------------------------------------------------------------------
+    function parseCsv(text) {
+      const rows = [];
+      let row = [], field = '', inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (inQuotes) {
+          if (ch === '"' && text[i + 1] === '"') { field += '"'; i++; }
+          else if (ch === '"') inQuotes = false;
+          else field += ch;
+        } else if (ch === '"') inQuotes = true;
+        else if (ch === ',') { row.push(field); field = ''; }
+        else if (ch === '\n' || ch === '\r') {
+          if (ch === '\r' && text[i + 1] === '\n') i++;
+          row.push(field); rows.push(row); row = []; field = '';
+        } else field += ch;
+      }
+      if (field !== '' || row.length) { row.push(field); rows.push(row); }
+      return rows;
+    }
+
+    function csvToObjects(text) {
+      const rows = parseCsv(text).filter(r => r.some(c => c.trim() !== ''));
+      if (!rows.length) return [];
+      const header = rows[0].map(h => h.trim());
+      return rows.slice(1).map(r => Object.fromEntries(header.map((h, i) => [h, (r[i] ?? '').trim()]).filter(([h]) => h)));
+    }
+
+    async function fetchTab(gid) {
+      const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&gid=${gid}`;
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`Could not read sheet tab ${gid} (HTTP ${resp.status}). Is it shared as "Anyone with the link"?`);
+      return csvToObjects(await resp.text());
+    }
+
+    // Document IDs: letters, digits and dashes only
+    function slug(str) {
+      return String(str).trim().replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'x';
+    }
+
+    // "14/12/2026, 15.06.09" (day/month/year, local time) -> Date or null
+    function parseSheetTimestamp(text) {
+      const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s+(\d{1,2})[.:](\d{2})[.:](\d{2})$/.exec(text.trim());
+      if (!m) return null;
+      const d = new Date(+m[3], +m[2] - 1, +m[1], +m[4], +m[5], +m[6]);
+      return isNaN(d) ? null : d;
+    }
+
+    function pad(n) { return String(n).padStart(2, '0'); }
+
+    function buildRecords(colorRows, staffRows, borrowRows) {
+      const warnings = [];
+
+      const colors = new Map();
+      colorRows.forEach((r, i) => {
+        const code = (r.COLORO_Code || '').slice(0, 40);
+        if (!code) { warnings.push(`All Season row ${i + 2}: no COLORO code, skipped.`); return; }
+        const id = slug(`${code}_${r.Season || 'NO-SEASON'}`);
+        if (colors.has(id)) warnings.push(`All Season row ${i + 2}: ${code} ${r.Season} appears twice; the later row is used.`);
+        colors.set(id, {
+          code,
+          drawerLocation: (r.Drawer_Location || '').slice(0, 120),
+          season: (r.Season || '').slice(0, 20),
+          nfcUid: (r.NFC_UID || '').slice(0, 64),
+          lastUpdated: (r.Last_Updated || '').slice(0, 40)
+        });
+      });
+
+      const staff = new Map();
+      staffRows.forEach((r, i) => {
+        const name = (r.Name || '').slice(0, 120);
+        if (!name) { warnings.push(`Staff_ID row ${i + 2}: no name, skipped.`); return; }
+        staff.set(slug(name).toLowerCase(), {
+          name,
+          department: (r.Department || '').slice(0, 120),
+          nfcUid: (r.NFC_UID || '').slice(0, 64)
+        });
+      });
+
+      const borrow = new Map();
+      borrowRows.forEach((r, i) => {
+        const action = (r.Action || '').toUpperCase();
+        const code = (r.COLORO_Code || '').slice(0, 40);
+        const person = (r.Person || '').slice(0, 120);
+        if (!['BORROW', 'RETURN'].includes(action) || !code || !person) {
+          warnings.push(`Borrow_Log row ${i + 2}: missing action, code or person, skipped.`);
+          return;
+        }
+        const ts = parseSheetTimestamp(r.Timestamp || '');
+        if (!ts) warnings.push(`Borrow_Log row ${i + 2}: timestamp "${r.Timestamp}" not understood; kept as text only.`);
+        const stamp = ts ? `${ts.getFullYear()}${pad(ts.getMonth() + 1)}${pad(ts.getDate())}T${pad(ts.getHours())}${pad(ts.getMinutes())}${pad(ts.getSeconds())}` : 'notime';
+        const baseId = slug(`${stamp}_${action}_${code}_${person}`);
+        let id = baseId, n = 2;
+        while (borrow.has(id)) id = `${baseId}_${n++}`;
+        borrow.set(id, {
+          timestamp: ts,
+          timestampText: (r.Timestamp || '').slice(0, 40),
+          action, code, person,
+          drawerLocation: (r.Drawer_Location || '').slice(0, 120)
+        });
+      });
+
+      return { colors, staff, borrow, warnings };
+    }
+
+    function previewTable(title, map, columns) {
+      const rows = [...map.values()].slice(0, 5).map(rec =>
+        `<tr>${columns.map(c => `<td class="px-2 py-1 border-t border-slate-100">${escapeHtml(c === 'timestamp' ? rec.timestampText : rec[c])}</td>`).join('')}</tr>`).join('');
+      return `
+        <div>
+          <div class="font-bold mb-1">${escapeHtml(title)}: ${map.size} record(s)</div>
+          <div class="overflow-x-auto border border-slate-200 rounded-lg">
+            <table class="w-full text-left">
+              <thead class="bg-slate-50"><tr>${columns.map(c => `<th class="px-2 py-1 font-semibold">${escapeHtml(c)}</th>`).join('')}</tr></thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    $('loadBtn').addEventListener('click', async () => {
+      const btn = $('loadBtn');
+      btn.disabled = true;
+      setStatus('Reading the Google Sheet...');
+      try {
+        const [colorRows, borrowRows, staffRows] = await Promise.all([
+          fetchTab(SHEET_TABS.colors), fetchTab(SHEET_TABS.borrowLog), fetchTab(SHEET_TABS.staff)
+        ]);
+        loaded = buildRecords(colorRows, staffRows, borrowRows);
+        const el = $('preview');
+        el.innerHTML =
+          previewTable('COLORO colours', loaded.colors, ['code', 'drawerLocation', 'season']) +
+          previewTable('Staff', loaded.staff, ['name', 'department']) +
+          previewTable('Borrow log', loaded.borrow, ['timestamp', 'action', 'code', 'person']) +
+          (loaded.warnings.length
+            ? `<div class="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900"><div class="font-bold">Notes (${loaded.warnings.length})</div><ul class="list-disc pl-5">${loaded.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul></div>`
+            : '');
+        el.classList.remove('hidden');
+        setStatus(`Loaded ${loaded.colors.size} colours, ${loaded.staff.size} staff and ${loaded.borrow.size} borrow-log entries.`, 'success');
+      } catch (err) {
+        loaded = null;
+        setStatus(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        refreshImportButton();
+      }
+    });
+
+    // ---------------------------------------------------------------------
+    // Step 3: Write to Firestore
+    // ---------------------------------------------------------------------
+    async function writeInBatches(entries, label) {
+      let done = 0;
+      for (let i = 0; i < entries.length; i += BATCH_SIZE) {
+        const batch = db.batch();
+        entries.slice(i, i + BATCH_SIZE).forEach(([ref, data]) => batch.set(ref, data));
+        await batch.commit();
+        done = Math.min(entries.length, i + BATCH_SIZE);
+        setStatus(`Writing ${label}: ${done}/${entries.length}...`);
+      }
+      return done;
+    }
+
+    $('importBtn').addEventListener('click', async () => {
+      if (!isAdmin || !loaded) return;
+      const btn = $('importBtn');
+      btn.disabled = true;
+      try {
+        const now = firebase.firestore.FieldValue.serverTimestamp();
+
+        const colorEntries = [...loaded.colors].map(([id, rec]) =>
+          [db.collection('coloro_colors').doc(id), { ...rec, updatedAt: now }]);
+        const colorsWritten = await writeInBatches(colorEntries, 'colours');
+
+        const staffEntries = [...loaded.staff].map(([id, rec]) =>
+          [db.collection('staff').doc(id), { ...rec, updatedAt: now }]);
+        const staffWritten = await writeInBatches(staffEntries, 'staff');
+
+        // The borrow log is add-only: skip entries already in Firebase
+        setStatus('Checking which borrow-log entries are already in Firebase...');
+        const existing = new Set((await db.collection('borrow_log').get()).docs.map(d => d.id));
+        const borrowEntries = [...loaded.borrow]
+          .filter(([id]) => !existing.has(id))
+          .map(([id, rec]) => [db.collection('borrow_log').doc(id), {
+            ...rec,
+            timestamp: rec.timestamp ? firebase.firestore.Timestamp.fromDate(rec.timestamp) : null,
+            createdAt: now
+          }]);
+        const borrowWritten = await writeInBatches(borrowEntries, 'borrow log');
+
+        setStatus(`Done: ${colorsWritten} colours and ${staffWritten} staff saved; ${borrowWritten} new borrow-log entries added (${loaded.borrow.size - borrowWritten} already there).`, 'success');
+      } catch (err) {
+        setStatus('Import failed: ' + err.message + ' (Anything written before the error was kept; it is safe to run the import again.)', 'error');
+      } finally {
+        refreshImportButton();
+      }
+    });
+  </script>
+</body>
+</html>
