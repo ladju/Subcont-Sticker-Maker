@@ -48,7 +48,7 @@
       vertical-align: middle;
     }
 
-    /* Empty required cell (ARTICLE, SIZE, STAGE/SEASON, COMPONENT, PROCESS, QTY, SUPPLIER) */
+    /* Empty required cell (ARTICLE, SIZE, STAGE/SEASON, COMPONENT, PROCESS, SUPPLIER) */
     td.cell-missing { background: #fffbeb !important; box-shadow: inset 0 0 0 1px #fcd34d; }
     /* Briefly highlights a block that was just added */
     .block-flash { box-shadow: 0 0 0 4px #34d399, 0 10px 30px -10px rgba(16, 185, 129, 0.6); }
@@ -2933,8 +2933,9 @@
     // 7. LIVE SHEET RENDERER, INLINE EDITING & BATCH REORDER
     // =========================================================================
     // ---- Required cells -------------------------------------------------------------
-    const REQUIRED_FIELDS = ['article', 'size', 'stageSeason', 'component', 'process', 'qty', 'supplier'];
-    const FIELD_LABELS = { article: 'ARTICLE', size: 'SIZE', stageSeason: 'STAGE/SEASON', component: 'COMPONENT', process: 'PROCESS', qty: 'QTY', supplier: 'SUPPLIER' };
+    // QTY is left out on purpose: it is usually written by hand on the printed sheet
+    const REQUIRED_FIELDS = ['article', 'size', 'stageSeason', 'component', 'process', 'supplier'];
+    const FIELD_LABELS = { article: 'ARTICLE', size: 'SIZE', stageSeason: 'STAGE/SEASON', component: 'COMPONENT', process: 'PROCESS', supplier: 'SUPPLIER' };
 
     function cellElement(artIdx, cardIdx, field) {
       return document.getElementById(field === 'supplier' ? `supInput_${artIdx}_${cardIdx}` : `cell_${artIdx}_${cardIdx}_${field}`);
