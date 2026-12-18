@@ -468,15 +468,20 @@
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
+          <div class="relative">
             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Team Header (Row 1)</label>
             <div class="flex items-center rounded-lg border border-slate-300 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 overflow-hidden" data-picker-anchor>
               <input type="text" id="teamNameInput" value="WATI TEAM" autocomplete="off"
                 onfocus="openTeamPicker()" onclick="openTeamPicker()" oninput="pickerActiveIndex = -1; openTeamPicker()" onchange="commitTeamName(this)"
                 class="w-full min-w-0 px-3 py-1.5 text-xs font-bold outline-none uppercase" />
+              <button type="button" id="teamColorBtn" onclick="openTeamColorMenu()" title="Header colour"
+                class="px-2 py-1.5 bg-white hover:bg-slate-50 border-l border-slate-300 cursor-pointer shrink-0">
+                <span id="teamColorSwatch" class="block w-4 h-4 rounded border border-slate-300" style="background-color:#000000"></span>
+              </button>
               <button type="button" tabindex="-1" onclick="openTeamPicker()" title="Select team"
                 class="px-2 py-1.5 text-[11px] bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 border-l border-slate-300 cursor-pointer shrink-0">▾</button>
             </div>
+            <div id="teamColorMenu" class="hidden absolute left-0 top-full mt-1 z-40 w-60 bg-white rounded-xl shadow-2xl border border-slate-200 p-3"></div>
           </div>
           <div>
             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Excel Worksheet Tab</label>
@@ -1099,6 +1104,126 @@
       }, (err) => console.warn(`Firestore ${kind} listener error:`, err));
     }
 
+    // ---- Team header colour (one colour per team, shared via shared_config/team_colors) ----
+    const TEAM_COLORS_STORAGE_KEY = 'nb_subcont_team_colors_v1';
+    const DEFAULT_TEAM_COLOR = '#000000';
+    const TEAM_COLOR_PRESETS = ['#000000', '#334155', '#1e3a8a', '#2563eb', '#0891b2', '#047857',
+      '#65a30d', '#ca8a04', '#ea580c', '#dc2626', '#be185d', '#7c3aed'];
+
+    function sanitizeTeamColors(obj) {
+      const out = {};
+      if (!obj || typeof obj !== 'object') return out;
+      for (const [team, hex] of Object.entries(obj).slice(0, 200)) {
+        const key = String(team).trim().toUpperCase().slice(0, 60);
+        if (key && /^#[0-9a-f]{6}$/i.test(String(hex))) out[key] = String(hex).toLowerCase();
+      }
+      return out;
+    }
+
+    function loadTeamColors() {
+      try { return sanitizeTeamColors(JSON.parse(localStorage.getItem(TEAM_COLORS_STORAGE_KEY) || '{}')); }
+      catch (e) { return {}; }
+    }
+
+    function getTeamColor(team) {
+      return appState.teamColors[String(team || '').trim().toUpperCase()] || DEFAULT_TEAM_COLOR;
+    }
+
+    // Black or white text, whichever reads better on the header colour
+    function teamTextColor(hex) {
+      const n = parseInt(hex.slice(1), 16);
+      const [r, g, b] = [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      return (lum + 0.05) / 0.05 > 1.05 / (lum + 0.05) ? '#000000' : '#ffffff'; // higher contrast wins
+    }
+
+    function setTeamColor(team, hex) {
+      const key = String(team || '').trim().toUpperCase();
+      if (!key || !/^#[0-9a-f]{6}$/i.test(hex)) return;
+      if (hex.toLowerCase() === DEFAULT_TEAM_COLOR) delete appState.teamColors[key];
+      else appState.teamColors[key] = hex.toLowerCase();
+      try { localStorage.setItem(TEAM_COLORS_STORAGE_KEY, JSON.stringify(appState.teamColors)); } catch (e) { /* ignore */ }
+      syncTeamColorsToCloud();
+      refreshTeamColorSwatch();
+      renderSheet();
+    }
+
+    let lastTeamColorsWriteTs = 0;
+    function syncTeamColorsToCloud() {
+      if (window.__OFFLINE_BUNDLE_MODE__ || !firestoreDb || isApplyingRemoteSync) return;
+      lastTeamColorsWriteTs = Date.now();
+      firestoreDb.collection('shared_config').doc('team_colors').set({ colors: { ...appState.teamColors }, updatedAt: lastTeamColorsWriteTs })
+        .catch((err) => console.warn('Firestore team colours write failed (publish firestore.rules?):', err));
+    }
+
+    function listenTeamColors() {
+      firestoreDb.collection('shared_config').doc('team_colors').onSnapshot((doc) => {
+        if (!doc.exists) {
+          if (Object.keys(appState.teamColors).length) syncTeamColorsToCloud(); // seed with this browser's colours
+          return;
+        }
+        const data = doc.data();
+        if (!data || data.updatedAt === lastTeamColorsWriteTs) return;
+        appState.teamColors = sanitizeTeamColors(data.colors);
+        try { localStorage.setItem(TEAM_COLORS_STORAGE_KEY, JSON.stringify(appState.teamColors)); } catch (e) { /* ignore */ }
+        refreshTeamColorSwatch();
+        renderSheet();
+      }, (err) => console.warn('Firestore team colours listener error:', err));
+    }
+
+    function refreshTeamColorSwatch() {
+      const sw = document.getElementById('teamColorSwatch');
+      if (sw) sw.style.backgroundColor = getTeamColor(document.getElementById('teamNameInput')?.value);
+    }
+
+    function closeTeamColorMenu() {
+      document.getElementById('teamColorMenu')?.classList.add('hidden');
+    }
+
+    function openTeamColorMenu() {
+      const menu = document.getElementById('teamColorMenu');
+      if (!menu.classList.contains('hidden')) return closeTeamColorMenu();
+      closeCellPicker();
+      const team = (document.getElementById('teamNameInput').value || '').trim().toUpperCase();
+      const current = getTeamColor(team);
+      menu.replaceChildren();
+      const title = document.createElement('div');
+      title.className = 'text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2';
+      title.textContent = `Header colour · ${team}`;
+      const grid = document.createElement('div');
+      grid.className = 'grid grid-cols-6 gap-1.5';
+      for (const hex of TEAM_COLOR_PRESETS) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.title = hex;
+        b.dataset.color = hex;
+        b.className = 'w-7 h-7 rounded-md border border-slate-300 cursor-pointer hover:scale-110 transition' + (hex === current ? ' ring-2 ring-offset-1 ring-blue-500' : '');
+        b.style.backgroundColor = hex;
+        b.onclick = () => { setTeamColor(team, hex); closeTeamColorMenu(); };
+        grid.appendChild(b);
+      }
+      const row = document.createElement('label');
+      row.className = 'mt-2 flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-600 cursor-pointer';
+      row.textContent = 'Custom colour';
+      const custom = document.createElement('input');
+      custom.type = 'color';
+      custom.id = 'teamColorCustom';
+      custom.value = current;
+      custom.className = 'w-9 h-7 p-0 border border-slate-300 rounded cursor-pointer';
+      custom.onchange = () => { setTeamColor(team, custom.value); closeTeamColorMenu(); };
+      row.appendChild(custom);
+      const note = document.createElement('div');
+      note.className = 'mt-2 text-[10px] text-slate-400';
+      note.textContent = 'Saved for this team and shared with everyone. Used on screen, in print and in Excel.';
+      menu.append(title, grid, row, note);
+      menu.classList.remove('hidden');
+    }
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#teamColorMenu, #teamColorBtn')) closeTeamColorMenu();
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTeamColorMenu(); });
+
     function loadSavedSuppliers() {
       try {
         const raw = localStorage.getItem(SUPPLIER_STORAGE_KEY);
@@ -1294,6 +1419,7 @@
         // 3) Shared team and process lists
         listenSharedList('teams');
         listenSharedList('processes');
+        listenTeamColors();
       } catch (err) {
         console.warn('Firebase init failed, using localStorage only:', err);
         setCloudSyncStatus('offline', 'Sync: Offline (Local)');
@@ -1307,6 +1433,7 @@
       lastRawFiles: [],
       suppliers: loadSavedSuppliers(),
       teams: loadSharedList('teams'),
+      teamColors: loadTeamColors(),
       processes: loadSharedList('processes'),
       modelProfiles: loadModelProfiles(),
       activeModelId: 'model_9060',
@@ -1846,6 +1973,7 @@
     function commitTeamName(input) {
       input.value = canonicalListValue(appState.teams, input.value) || appState.teams[0];
       try { localStorage.setItem(SELECTED_TEAM_STORAGE_KEY, input.value); } catch (e) { /* ignore */ }
+      refreshTeamColorSwatch();
       renderSheet();
     }
 
@@ -3465,8 +3593,9 @@
         });
 
         // Row 1: Team Header (Black Bar)
+        const teamBg = getTeamColor(teamName), teamFg = teamTextColor(teamBg);
         const teamHeaderRow = cards.map(() => `
-          <th colspan="2" class="bg-black text-white text-xs font-extrabold py-1.5 text-center tracking-wide uppercase">
+          <th colspan="2" class="text-xs font-extrabold py-1.5 text-center tracking-wide uppercase" style="background-color:${teamBg};color:${teamFg}">
             ${escapeHtml(teamName)}
           </th>
         `).join('');
@@ -3647,6 +3776,7 @@
     }
 
     document.getElementById('teamNameInput').addEventListener('input', () => {
+      refreshTeamColorSwatch();
       renderSheet();
     });
 
@@ -3955,7 +4085,8 @@
           const valPct = (pairPct * 0.64).toFixed(2);
 
           const colgroup = cards.map(() => `<col style="width:${lblPct}%"><col style="width:${valPct}%">`).join('');
-          const rowTeam = cards.map(() => `<th colspan="2">${escapeHtml(teamName)}</th>`).join('');
+          const teamBg = getTeamColor(teamName), teamFg = teamTextColor(teamBg);
+          const rowTeam = cards.map(() => `<th colspan="2" style="background-color:${teamBg} !important;color:${teamFg} !important;border-color:#000000">${escapeHtml(teamName)}</th>`).join('');
 
           const buildRow = (label, field, cls = 'ep-row-std', valCls = 'ep-val') => `
             <tr class="${cls}">
@@ -4041,6 +4172,8 @@
           .trim()
           .slice(0, 31) || 'SUBCONT';
         const teamName = (document.getElementById('teamNameInput').value || 'WATI TEAM').toUpperCase();
+        const teamBgHex = getTeamColor(teamName).slice(1).toUpperCase();
+        const teamFgHex = teamTextColor('#' + teamBgHex).slice(1).toUpperCase();
         const ws = workbook.addWorksheet(tabName, {
           pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
         });
@@ -4071,8 +4204,8 @@
             ws.mergeCells(blockStartRow, c1, blockStartRow, c2);
             const cell = ws.getCell(blockStartRow, c1);
             cell.value = teamName;
-            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF000000' } };
-            cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + teamBgHex } };
+            cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF' + teamFgHex } };
             cell.alignment = { horizontal: 'center', vertical: 'middle' };
             cell.border = thinBorder;
             ws.getCell(blockStartRow, c2).border = thinBorder;
@@ -4620,6 +4753,7 @@
       // Each user's last chosen team header (the team list itself is shared)
       const savedTeam = localStorage.getItem(SELECTED_TEAM_STORAGE_KEY);
       document.getElementById('teamNameInput').value = savedTeam || appState.teams[0] || 'WATI TEAM';
+      refreshTeamColorSwatch();
     } catch (e) { /* ignore */ }
     syncModelProfileSelectors();
     updateSummaryStats();

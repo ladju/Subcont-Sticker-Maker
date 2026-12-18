@@ -30,6 +30,7 @@ controlled by `firestore.rules`.
 | `staff` | lower-case name, e.g. `aristo` | `name`, `department`, `nfcUid`, `updatedAt` | Admins | Admins |
 | `borrow_log` | `<yyyymmddThhmmss>-<action>-<code>-<person>` | `timestamp` (timestamp or null), `timestampText` (as typed in the sheet), `action` (`BORROW` or `RETURN`), `code`, `person`, `drawerLocation`, `createdAt` | Admins | Admins, add-only (entries can't be edited or deleted) |
 | `shared_config` | `teams`, `processes` (also `suppliers`, `model_profiles`) | `list` (names, 1–200), `updatedAt` | Anyone | Anyone (whole list replaced on each change) |
+| `shared_config` | `team_colors` | `colors` (map TEAM NAME → `#rrggbb`, up to 200), `updatedAt` | Anyone | Anyone (whole map replaced on each change) |
 | `admins` | the admin's Firebase Auth UID | none | the user themself | nobody from an app (add by hand in the Firebase console) |
 
 The same colour can appear in more than one season, so there is one

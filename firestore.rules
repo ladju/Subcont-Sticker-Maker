@@ -26,6 +26,12 @@ rules_version = '2';
 // Document IDs: teams, processes
 // Fields: same as suppliers (list of names, updatedAt)
 //
+// Collection: shared_config
+// Document ID: team_colors
+// Fields:
+//   - colors: map (required, up to 200 entries) - TEAM NAME -> "#rrggbb"
+//   - updatedAt: int | timestamp (required) - Last update timestamp
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -69,6 +75,14 @@ service cloud.firestore {
              isValidUpdatedAt(data.updatedAt);
     }
 
+    function isValidTeamColors(data) {
+      return hasOnlyAllowedFields(['colors', 'updatedAt']) &&
+             hasRequiredFields(['colors', 'updatedAt']) &&
+             data.colors is map &&
+             data.colors.size() <= 200 &&
+             isValidUpdatedAt(data.updatedAt);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -95,6 +109,12 @@ service cloud.firestore {
     match /shared_config/processes {
       allow read: if true;
       allow create, update: if isValidSuppliers(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /shared_config/team_colors {
+      allow read: if true;
+      allow create, update: if isValidTeamColors(request.resource.data);
       allow delete: if false;
     }
 
