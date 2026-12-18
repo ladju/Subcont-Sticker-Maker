@@ -3243,10 +3243,22 @@
       statsEl.textContent = `${totalBlocks} Article Block(s) · ${totalCards} Component Card(s)${totalPages ? ` · ${totalPages} A4 Page(s)` : ''}`;
     }
 
+    // Article codes are always capitals: rewrite the box as you type, keeping the cursor in place
+    function forceUpperInput(el, value) {
+      const upper = String(value ?? '').toUpperCase();
+      if (el && el.value !== upper) {
+        const { selectionStart: a, selectionEnd: b } = el;
+        el.value = upper;
+        try { el.setSelectionRange(a, b); } catch (e) { /* not focused */ }
+      }
+      return upper;
+    }
+
     function updateCardField(artIdx, cardIdx, field, value) {
       const art = appState.articles[artIdx];
       if (!art || !art.cards[cardIdx]) return;
       scheduleWorkspaceSave();
+      if (field === 'article') value = forceUpperInput(document.getElementById(`cell_${artIdx}_${cardIdx}_article`), value);
       const syncFields = ['article', 'size', 'stageSeason', 'qty'];
       const prevSlot0Val = art.cards[0]?.[field] ?? '';
       art.cards[cardIdx][field] = value;
