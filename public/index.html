@@ -820,7 +820,7 @@
   </div>
 
   <!-- Toast Notification Container -->
-  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none no-print"></div>
+  <div id="toastContainer" class="fixed bottom-5 left-5 z-[70] flex flex-col gap-2 pointer-events-none no-print"></div>
 
   <!-- Custom Supplier Popover Menu (Works reliably in all browsers & modals) -->
   <div id="cellPickerMenu" class="hidden fixed z-[60] bg-white rounded-xl shadow-2xl border border-slate-200 py-1 text-xs no-print"></div>
@@ -1341,7 +1341,8 @@
         .replace(/'/g, '&#39;');
     }
 
-    function showToast(message, type = 'info') {
+    // action: { label, onClick } adds a button (e.g. Undo) and keeps the toast up longer
+    function showToast(message, type = 'info', action = null) {
       const container = document.getElementById('toastContainer');
       if (!container) return;
       const styles = {
@@ -1352,13 +1353,25 @@
       };
       const el = document.createElement('div');
       el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-xl text-xs font-semibold flex items-center gap-2 max-w-sm transition-all duration-200 ${styles[type] || styles.info}`;
-      el.textContent = message;
-      container.appendChild(el);
-      setTimeout(() => {
+      const text = document.createElement('span');
+      text.textContent = message;
+      el.appendChild(text);
+      const dismiss = () => {
         el.style.opacity = '0';
         el.style.transform = 'translateY(8px)';
         setTimeout(() => el.remove(), 220);
-      }, 3600);
+      };
+      if (action) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ml-2 px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/30 font-bold underline-offset-2 cursor-pointer shrink-0';
+        btn.textContent = action.label;
+        btn.addEventListener('click', () => { action.onClick(); dismiss(); });
+        el.appendChild(btn);
+      }
+      container.appendChild(el);
+      while (container.children.length > 3) container.firstElementChild.remove(); // keep the stack small
+      setTimeout(dismiss, action ? 8000 : 3600);
     }
 
     function refreshIcons() {
@@ -2214,7 +2227,7 @@
       const fromText = textUpper.match(nbRegex);
       if (fromText && fromText[0]) return fromText[0];
 
-      return fileUpper.slice(0, 14) || 'ARTICLE-01';
+      return ''; // nothing that looks like an article: leave the cell for the user
     }
 
     function detectSizeRange(fileName, fullText) {
@@ -2597,6 +2610,12 @@
       return lines.join('\n');
     }
 
+    // A row of the drawing's component grid titles ("010 TIP 020 SADDLE 030 FOXING") is not a BOM
+    // row: reading material/colour from it gives junk like "OVERLAY 140 N LOGO UNDERLAY".
+    function isGridTitleLine(line) {
+      return (String(line).toUpperCase().match(/(?:^|\s)\d{3}\s+[A-Z]/g) || []).length >= 2;
+    }
+
     // target: { code, label } from findArticleNumbers, or null to detect from file name / text
     function buildArticleFromOfflineParse(fileName, allLines, profile, gridBoxes = [], target = null) {
       const fullText = allLines.join('\n');
@@ -2619,7 +2638,7 @@
 
         for (const kw of keywords) {
           if (!kw) continue;
-          const found = allLines.find(line => line.toUpperCase().includes(kw.toUpperCase()));
+          const found = allLines.find(line => !isGridTitleLine(line) && line.toUpperCase().includes(kw.toUpperCase()));
           if (found) {
             matchedLine = found;
             matchedKw = kw;
@@ -2676,6 +2695,7 @@
       appState.lastRawFiles = files;
       let extractedCount = 0;
       let blockCount = 0;
+      const noTextFiles = [];
 
       for (let fIdx = 0; fIdx < files.length; fIdx++) {
         const file = files[fIdx];
@@ -2746,6 +2766,8 @@
 
           // Kids techpacks list several article numbers: grade lace / pre lace / pre H&L share one block
           // (one combined article); infant articles (I prefix, often on page 2) get their own block.
+          const hasText = allLines.join('').replace(/\s+/g, '').length >= 15;
+          if (!hasText) noTextFiles.push(file.name);
           const isInfant = a => kidsArticleRank(a) === 3;
           const groups = [articleNumbers.filter(a => !isInfant(a)), articleNumbers.filter(isInfant)].filter(g => g.length);
           for (const group of (groups.length ? groups : [[]])) {
@@ -2767,7 +2789,13 @@
       renderSheet();
       renderPdfReferencePages();
 
-      if (extractedCount > 0) {
+      if (noTextFiles.length) {
+        const names = noTextFiles.join(', ');
+        const allScans = noTextFiles.length === extractedCount;
+        setExtractionProgress(100, allScans ? 'No readable text found' : `Extracted ${extractedCount} PDF techpack(s) locally`, allScans ? 'stopped' : 'done');
+        setUploadBanner(`${names}: no readable text (probably a scanned image), so nothing could be filled in automatically. A block was added for it: type the details by hand and crop the artwork from its page below.`, 'warning', true);
+        showToast(`No readable text in ${names}`, 'warning');
+      } else if (extractedCount > 0) {
         setExtractionProgress(100, `Extracted ${extractedCount} PDF techpack(s) locally`, 'done');
         setUploadBanner(`Successfully extracted ${blockCount} article block(s) from ${extractedCount} techpack(s) using 100% offline parser. Click any cell to edit or paste artwork (Ctrl+V).`, 'success', true);
         showToast(`Extracted ${extractedCount} PDF techpack(s)!`, 'success');
@@ -2925,6 +2953,7 @@
     function updateCardField(artIdx, cardIdx, field, value) {
       const art = appState.articles[artIdx];
       if (!art || !art.cards[cardIdx]) return;
+      scheduleWorkspaceSave();
       const syncFields = ['article', 'size', 'stageSeason', 'qty'];
       const prevSlot0Val = art.cards[0]?.[field] ?? '';
       art.cards[cardIdx][field] = value;
@@ -3005,8 +3034,12 @@
         showToast('At least 1 component column must remain in the block.', 'warning');
         return;
       }
-      art.cards.splice(cardIdx, 1);
+      const [removed] = art.cards.splice(cardIdx, 1);
       renderSheet();
+      showToast(`Removed ${removed?.component || 'component'}.`, 'info', {
+        label: 'Undo',
+        onClick: () => { art.cards.splice(Math.min(cardIdx, art.cards.length), 0, removed); renderSheet(); }
+      });
     }
 
     function duplicateArticleBlock(artIdx) {
@@ -3020,9 +3053,13 @@
     }
 
     function deleteArticleBlock(artIdx) {
-      appState.articles.splice(artIdx, 1);
+      const [removed] = appState.articles.splice(artIdx, 1);
+      if (!removed) return;
       renderSheet();
-      showToast('Removed article block.', 'info');
+      showToast(`Deleted ${removed.cards?.[0]?.article || 'article block'}.`, 'info', {
+        label: 'Undo',
+        onClick: () => { appState.articles.splice(Math.min(artIdx, appState.articles.length), 0, removed); renderSheet(); }
+      });
     }
 
     function saveBlockAsModelRule(artIdx) {
@@ -3130,7 +3167,81 @@
       el.style.height = `${el.scrollHeight}px`;
     }
 
+    // =========================================================================
+    // AUTOSAVE: the sheet survives a refresh or a closed tab (this browser only)
+    // =========================================================================
+    const WORKSPACE_DB = 'nb_subcont_workspace';
+    let workspaceRestored = false; // don't overwrite a saved sheet before it has been restored
+    let workspaceSaveTimer = null;
+
+    function openWorkspaceDb() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(WORKSPACE_DB, 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('kv');
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function workspaceGet(key) {
+      const db = await openWorkspaceDb();
+      return new Promise((resolve, reject) => {
+        const req = db.transaction('kv').objectStore('kv').get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function workspacePut(key, value) {
+      const db = await openWorkspaceDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').put(value, key);
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    function saveWorkspaceNow() {
+      clearTimeout(workspaceSaveTimer);
+      workspaceSaveTimer = null;
+      if (!workspaceRestored || !window.indexedDB) return;
+      const data = { savedAt: Date.now(), articles: JSON.parse(JSON.stringify(appState.articles)) };
+      workspacePut('sheet', data).catch(err => console.warn('Autosave failed:', err));
+    }
+
+    function scheduleWorkspaceSave() {
+      if (!workspaceRestored) return;
+      clearTimeout(workspaceSaveTimer);
+      workspaceSaveTimer = setTimeout(saveWorkspaceNow, 500);
+    }
+
+    async function restoreWorkspace() {
+      try {
+        const data = window.indexedDB ? await workspaceGet('sheet') : null;
+        const saved = Array.isArray(data?.articles) ? data.articles.filter(a => a && Array.isArray(a.cards)) : [];
+        if (saved.length && !appState.articles.length) {
+          saved.forEach(a => a.cards.forEach(c => { if (c.artwork && !isSafeArtworkDataUrl(c.artwork)) c.artwork = null; }));
+          appState.articles = saved;
+          renderSheet();
+          const when = new Date(data.savedAt).toLocaleString();
+          showToast(`Restored your sheet from ${when} (${saved.length} block(s)).`, 'success');
+        }
+      } catch (err) {
+        console.warn('Could not restore the saved sheet:', err);
+      } finally {
+        workspaceRestored = true;
+      }
+    }
+
+    // Typing in any cell, and leaving the page, save the sheet
+    document.addEventListener('input', scheduleWorkspaceSave, true);
+    document.addEventListener('change', scheduleWorkspaceSave, true);
+    window.addEventListener('pagehide', () => { if (workspaceSaveTimer) saveWorkspaceNow(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && workspaceSaveTimer) saveWorkspaceNow(); });
+
     function renderSheet() {
+      scheduleWorkspaceSave();
       const emptyEl = document.getElementById('emptyState');
       const container = document.getElementById('sheetContainer');
       const teamName = (document.getElementById('teamNameInput').value || 'WATI TEAM').toUpperCase();
@@ -3579,6 +3690,8 @@
     document.getElementById('addBlankArticleBtn').addEventListener('click', startManualArticle);
 
     document.getElementById('clearAllBtn').addEventListener('click', () => {
+      if (appState.articles.length && !confirm(`Clear the whole sheet (${appState.articles.length} article block(s)) and the uploaded techpacks?`)) return;
+      const undoState = { articles: appState.articles, pages: appState.renderedPages, files: appState.uploadedFiles, raw: appState.lastRawFiles };
       appState.articles = [];
       appState.renderedPages = [];
       appState.uploadedFiles = [];
@@ -3587,7 +3700,14 @@
       renderUploadedFileChips();
       renderSheet();
       renderPdfReferencePages();
-      showToast('Workspace cleared.', 'info');
+      showToast('Sheet cleared.', 'info', {
+        label: 'Undo',
+        onClick: () => {
+          appState.articles = undoState.articles; appState.renderedPages = undoState.pages;
+          appState.uploadedFiles = undoState.files; appState.lastRawFiles = undoState.raw;
+          renderUploadedFileChips(); renderSheet(); renderPdfReferencePages();
+        }
+      });
     });
 
     document.getElementById('loadSampleBtn').addEventListener('click', () => {
@@ -4304,6 +4424,7 @@
     refreshIcons();
     initCloudSync();
     initColoroColors();
+    restoreWorkspace();
   </script>
 </body>
 </html>
