@@ -323,31 +323,36 @@
           <span>Model Profile: <strong id="headerModelBadge">9060</strong></span>
         </button>
 
-        <button type="button" id="loadSampleBtn"
-          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
-          <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>
-          <span>Load 5-Block Sample</span>
-        </button>
-
         <button type="button" id="addBlankArticleBtn"
           class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
           <i data-lucide="plus-square" class="w-3.5 h-3.5 text-sky-400"></i>
           <span>Add Blank Article</span>
         </button>
 
-        <button type="button" id="clearAllBtn"
-          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-red-950 text-slate-300 hover:text-red-300 border border-slate-700 transition cursor-pointer">
-          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-          <span>Clear</span>
-        </button>
-
-        <!-- Air-Gapped Offline HTML Bundle Download -->
-        <button type="button" id="downloadOfflineAppBtn"
-          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 transition cursor-pointer"
-          title="Download a 100% self-contained offline .html file with bundled PDF.js & ExcelJS">
-          <i data-lucide="hard-drive-download" class="w-3.5 h-3.5 text-amber-300"></i>
-          <span>Offline Bundle (.html)</span>
-        </button>
+        <!-- Less-used actions -->
+        <div class="relative" id="moreMenuWrap">
+          <button type="button" id="moreMenuBtn" aria-haspopup="true" aria-expanded="false"
+            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+            <i data-lucide="more-horizontal" class="w-3.5 h-3.5"></i>
+            <span>More</span>
+          </button>
+          <div id="moreMenu" class="hidden absolute right-0 mt-1.5 w-60 bg-white text-slate-800 rounded-xl shadow-2xl border border-slate-200 py-1 z-40">
+            <button type="button" id="loadSampleBtn" class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold hover:bg-slate-50 cursor-pointer text-left">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-500"></i>
+              <span>Load 5-Block Sample</span>
+            </button>
+            <button type="button" id="downloadOfflineAppBtn" class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold hover:bg-slate-50 cursor-pointer text-left"
+              title="Download a self-contained .html file that works without internet">
+              <i data-lucide="hard-drive-download" class="w-3.5 h-3.5 text-amber-600"></i>
+              <span>Download Offline Version (.html)</span>
+            </button>
+            <div class="my-1 border-t border-slate-100"></div>
+            <button type="button" id="clearAllBtn" class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer text-left">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              <span>Clear Whole Sheet…</span>
+            </button>
+          </div>
+        </div>
 
         <!-- Primary Print Directly Button -->
         <button type="button" id="printDirectBtn"
@@ -361,7 +366,6 @@
           class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-950/40 transition cursor-pointer">
           <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
           <span>Export Excel (.xlsx)</span>
-          <span class="text-[10px] font-normal text-emerald-100 bg-emerald-800/60 px-1.5 py-0.5 rounded">Optional</span>
         </button>
       </div>
     </div>
@@ -374,7 +378,21 @@
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
 
       <!-- PDF Dropzone (7 cols) -->
-      <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col justify-between">
+      <div id="uploadCard" class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col justify-between">
+        <!-- Slim bar shown after techpacks are read (keeps the sheet high on the page) -->
+        <div id="uploadCompactBar" class="hidden flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-xs font-semibold text-emerald-700">
+            <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+            <span id="uploadCompactText">Techpacks read</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <label for="pdfFileInput" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-red-50 text-red-700 border border-red-200 transition cursor-pointer">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              <span>Add more PDFs</span>
+            </label>
+            <button type="button" onclick="setUploadCompact(false)" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-500 hover:bg-slate-100 cursor-pointer">Details</button>
+          </div>
+        </div>
         <div id="dropZone"
           class="border-2 border-dashed border-slate-300 hover:border-red-500 hover:bg-red-50/30 rounded-xl p-5 text-center transition flex flex-col items-center justify-center min-h-[148px]">
           <div class="w-11 h-11 rounded-full bg-red-50 text-red-600 flex items-center justify-center mb-2 border border-red-100">
@@ -733,9 +751,9 @@
           </div>
           <div class="sm:col-span-3">
             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Sizes (comma-separated · first one is the default)</label>
-            <input type="text" id="profileSizesInput" placeholder="e.g. ADULT (4-13), GRADE SCHOOL (3.5-7), PRE SCHOOL (10.5-3)"
+            <input type="text" id="profileSizesInput" placeholder="e.g. 8D, 9.5D, 4M, 13M, 5M"
               class="w-full px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 uppercase outline-none focus:border-indigo-500" />
-            <span class="text-[10px] text-slate-400">These sizes appear in the ▾ menu of the SIZE cell. Detected size (e.g. GS from a G-prefix article) is picked when it matches one of them.</span>
+            <span class="text-[10px] text-slate-400">These sizes appear in the ▾ menu of the SIZE cell. On upload the size comes from the article prefix: G 4M · P 13M · I 5W (574, 515) or 5M · U/M 8D · W 5.5D.</span>
           </div>
         </div>
 
@@ -1422,7 +1440,8 @@
       document.getElementById('profileNameInput').value = profile.name || '';
       document.getElementById('profilePrefixesInput').value = (profile.prefixes || []).join(', ');
       document.getElementById('profileSheetTabInput').value = profile.sheetTab || '';
-      document.getElementById('profileSizesInput').value = (profile.sizes || []).join(', ');
+      // No sizes saved yet: offer the defaults for this model's prefixes (saved on Save & Activate)
+      document.getElementById('profileSizesInput').value = getProfileSizes(profile).join(', ');
       document.getElementById('profileExampleCount').textContent = (profile.examples || []).length;
 
       const deleteBtn = document.getElementById('deleteModelProfileBtn');
@@ -1872,7 +1891,9 @@
 
       if (field === 'size') {
         const profile = getArticleProfile(appState.articles[artIdx]);
-        const sizes = profile?.sizes || [];
+        const sizes = [...getProfileSizes(profile)];
+        const forArticle = defaultSizeForArticle(appState.articles[artIdx]?.cards?.[cardIdx]?.article);
+        if (forArticle && !sizes.includes(forArticle)) sizes.unshift(forArticle);
         if (sizes.length) {
           children.push(pickerSection(`${profile.name} sizes`, sizes, opt => opt === current, opt => {
             setPickerCellValue(artIdx, cardIdx, field, opt);
@@ -2153,6 +2174,22 @@
       }
     }
 
+    // Compact = only the slim "N techpacks read" bar + file chips; full = drop zone + progress + message
+    function setUploadCompact(compact) {
+      document.getElementById('uploadCompactBar')?.classList.toggle('hidden', !compact);
+      document.getElementById('dropZone')?.classList.toggle('hidden', compact);
+      const card = document.getElementById('uploadCard');
+      card?.classList.toggle('lg:self-start', compact); // slim strip instead of stretching to the settings panel
+      card?.classList.toggle('justify-between', !compact);
+      if (compact) {
+        document.getElementById('uploadConsole')?.classList.add('hidden');
+        const n = appState.uploadedFiles.length;
+        document.getElementById('uploadCompactText').textContent = `${n} techpack${n === 1 ? '' : 's'} read`;
+      } else if (appState.uploadedFiles.length) {
+        document.getElementById('uploadConsole')?.classList.remove('hidden');
+      }
+    }
+
     function setUploadBanner(text, tone = 'info', showRetry = false) {
       const banner = document.getElementById('uploadStatusBanner');
       const textEl = document.getElementById('uploadStatusText');
@@ -2294,6 +2331,56 @@
       const group = detected.split(/[\s(]/)[0];
       const alias = { GRADE: /^(GRADE|GS)\b/, PRE: /^(PRE|PS)\b/, INFANT: /^(INFANT|TODDLER|INF|TD)\b/, ADULT: /^(ADULT|UNISEX|MEN|MENS|UNI)\b/ }[group];
       return (alias && sizes.find(sz => alias.test(sz))) || sizes[0];
+    }
+
+    // Default sample size by article prefix:
+    //   G 4M · P 13M · I 5W for 574 and 515, otherwise 5M · U/M 8D (or 9.5D) · W 5.5D
+    const MODELS_WITH_5W_INFANT = ['574', '515'];
+    function defaultSizeForCode(code) {
+      const m = String(code || '').toUpperCase().match(/^([A-Z])(\d{3})/);
+      if (!m) return '';
+      switch (m[1]) {
+        case 'G': return '4M';
+        case 'P': return '13M';
+        case 'I': return MODELS_WITH_5W_INFANT.includes(m[2]) ? '5W' : '5M';
+        case 'U': case 'M': return '8D';
+        case 'W': return '5.5D';
+        default: return '';
+      }
+    }
+
+    // "G1111AA/P1111BB/2CC" -> "4M/13M" (short parts share the previous code's prefix)
+    function defaultSizeForArticle(article) {
+      const sizes = [];
+      for (const part of String(article || '').split('/')) {
+        const size = defaultSizeForCode(part.trim());
+        if (size && !sizes.includes(size)) sizes.push(size);
+      }
+      return sizes.join('/');
+    }
+
+    // Suggested SIZE menu for a model with no saved sizes, from its article prefixes
+    function defaultSizesForProfile(profile) {
+      const letters = new Set();
+      let infantModel = '';
+      for (const pre of profile?.prefixes || []) {
+        const m = String(pre).toUpperCase().match(/^([A-Z])(\d{3})/);
+        if (!m) continue;
+        letters.add(m[1]);
+        if (m[1] === 'I') infantModel = m[2];
+      }
+      const out = [];
+      if (letters.has('U') || letters.has('M')) out.push('8D', '9.5D');
+      if (letters.has('W')) out.push('5.5D');
+      if (letters.has('G')) out.push('4M');
+      if (letters.has('P')) out.push('13M');
+      if (letters.has('G') && letters.has('P')) out.push('4M/13M');
+      if (letters.has('I')) out.push(MODELS_WITH_5W_INFANT.includes(infantModel) ? '5W' : '5M');
+      return out.length ? out : ['8D', '9.5D', '5.5D', '4M', '13M', '4M/13M', '5M', '5W'];
+    }
+
+    function getProfileSizes(profile) {
+      return profile?.sizes?.length ? profile.sizes : defaultSizesForProfile(profile);
     }
 
     function getArticleProfile(art) {
@@ -2609,10 +2696,8 @@
       const fullText = allLines.join('\n');
       const articleCode = target?.code || detectArticleCode(fileName, fullText);
       // Size from the article's own prefix / product label first (kids techpacks cover several sizes)
-      const sizeHint = `${target?.label || ''} ${articleCode}`;
-      const sizeText = detectSizeRange(sizeHint, '') !== 'SAMPLE SIZE'
-        ? pickModelSize(profile, sizeHint, '')
-        : pickModelSize(profile, fileName, fullText);
+      // Size from the article prefix (G 4M, P 13M, ...); kids blocks get e.g. "4M/13M"
+      const sizeText = defaultSizeForArticle(articleCode) || pickModelSize(profile, fileName, fullText);
       const stageSeason = detectStageSeason(fileName, fullText);
       const latestExample = (profile.examples && profile.examples.length)
         ? profile.examples[profile.examples.length - 1]
@@ -2682,6 +2767,7 @@
 
       appState.lastRawFiles = files;
       const firstNewBlock = appState.articles.length;
+      setUploadCompact(false); // show progress while reading
       let extractedCount = 0;
       let blockCount = 0;
       const noTextFiles = [];
@@ -2786,9 +2872,11 @@
         setUploadBanner(`${names}: no readable text (probably a scanned image), so nothing could be filled in automatically. A block was added for it: type the details by hand and crop the artwork from its page below.`, 'warning', true);
         showToast(`No readable text in ${names}`, 'warning');
       } else if (extractedCount > 0) {
+        setUploadCompact(true);
         setExtractionProgress(100, `Extracted ${extractedCount} PDF techpack(s) locally`, 'done');
         setUploadBanner(`Successfully extracted ${blockCount} article block(s) from ${extractedCount} techpack(s) using 100% offline parser. Click any cell to edit or paste artwork (Ctrl+V).`, 'success', true);
         showToast(`Extracted ${extractedCount} PDF techpack(s)!`, 'success');
+        setUploadCompact(true);
       } else {
         setExtractionProgress(100, `Finished reading PDF(s) — 0 article blocks extracted.`, 'stopped');
         setUploadBanner(`PDF read complete, but 0 article blocks were extracted. Check your Model Rules or click "Add Blank Article".`, 'warning', true);
@@ -2976,7 +3064,19 @@
       return missing;
     }
 
+    // Fold a finished block to one line (screen only: print and Excel always show every block)
+    function toggleArticleFold(artIdx) {
+      const art = appState.articles[artIdx];
+      if (!art) return;
+      art.collapsed = !art.collapsed;
+      renderSheet();
+    }
+
     function goToMissingCell(m) {
+      if (m && appState.articles[m.artIdx]?.collapsed) {
+        appState.articles[m.artIdx].collapsed = false; // unfold to show the empty cell
+        renderSheet();
+      }
       const el = m && cellElement(m.artIdx, m.cardIdx, m.field);
       if (!el) return;
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -3468,16 +3568,21 @@
           `;
         }).join('');
 
+        const blockMissing = art.collapsed ? findMissingCells().filter(m => m.artIdx === artIdx).length : 0;
         html += `
           <div id="artBlock_${artIdx}" class="bg-white rounded-xl border border-slate-300 shadow-xs overflow-hidden transition-shadow">
             <!-- Block Toolbar -->
             <div class="px-3 py-2 bg-slate-800 text-white flex flex-wrap items-center justify-between gap-2 text-xs">
               <div class="flex items-center gap-2 flex-wrap">
+                <button type="button" onclick="toggleArticleFold(${artIdx})" title="${art.collapsed ? 'Unfold block' : 'Fold block'}"
+                  class="w-6 h-6 inline-flex items-center justify-center rounded bg-slate-700 hover:bg-slate-600 text-white text-[11px] font-bold cursor-pointer">${art.collapsed ? '▸' : '▾'}</button>
                 <span class="px-2 py-0.5 rounded bg-blue-600 text-[10px] font-extrabold uppercase">
                   Page ${pageNum} · Slot ${slotNum}/5
                 </span>
                 <span class="font-bold">${escapeHtml(art.cards[0]?.article || 'ARTICLE')}</span>
                 <span class="text-slate-400 text-[11px]">(${cards.length} components${art.sourceFile ? ` · ${escapeHtml(art.sourceFile)}` : ''}${art.variant ? ` · ${escapeHtml(art.variant)}` : ''})</span>
+                ${art.collapsed ? `<span class="text-slate-300 text-[11px]">${escapeHtml([cards[0]?.size, cards[0]?.stageSeason].filter(Boolean).join(' · '))}</span>` : ''}
+                ${art.collapsed && blockMissing ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">⚠ ${blockMissing} empty</span>` : ''}
               </div>
 
               <div class="flex flex-wrap items-center gap-1.5">
@@ -3511,7 +3616,7 @@
             </div>
 
             <!-- 11-Row Excel Matrix -->
-            <div class="overflow-x-auto">
+            <div class="overflow-x-auto ${art.collapsed ? 'hidden' : ''}">
               <table class="excel-table w-full" style="min-width: ${minTableWidth}px;">
                 <thead>
                   <tr>${colLettersRow}</tr>
@@ -3581,6 +3686,7 @@
     function removeTechpackByName(fileName) {
       appState.renderedPages = appState.renderedPages.filter(pg => pg.fileName !== fileName);
       appState.uploadedFiles = appState.uploadedFiles.filter(name => name !== fileName);
+      refreshUploadCardAfterRemoval();
       appState.lastRawFiles = Array.from(appState.lastRawFiles || []).filter(f => f.name !== fileName);
       renderUploadedFileChips();
       renderPdfReferencePages();
@@ -3598,9 +3704,19 @@
       if (name) removeTechpackByName(name);
     }
 
+    function refreshUploadCardAfterRemoval() {
+      if (appState.uploadedFiles.length) {
+        if (!document.getElementById('uploadCompactBar').classList.contains('hidden')) setUploadCompact(true); // update count
+      } else {
+        setUploadCompact(false);
+        document.getElementById('uploadConsole').classList.add('hidden');
+      }
+    }
+
     function removeAllTechpackPages() {
       appState.renderedPages = [];
       appState.uploadedFiles = [];
+      refreshUploadCardAfterRemoval();
       appState.lastRawFiles = [];
       renderUploadedFileChips();
       renderPdfReferencePages();
@@ -3724,7 +3840,7 @@
       const profile = getActiveModelProfile();
       const cards = (profile.slots || []).map(slot => ({
         article: `${profile.name}-001`,
-        size: (profile.sizes || [])[0] || '',
+        size: getProfileSizes(profile)[0] || '',
         stageSeason: '',
         component: slot.component,
         material: '',
@@ -3757,6 +3873,21 @@
 
     document.getElementById('addBlankArticleBtn').addEventListener('click', startManualArticle);
 
+    // ⋯ More menu (Load Sample, Offline Version, Clear)
+    (function setupMoreMenu() {
+      const btn = document.getElementById('moreMenuBtn');
+      const menu = document.getElementById('moreMenu');
+      const close = () => { menu.classList.add('hidden'); btn.setAttribute('aria-expanded', 'false'); };
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const open = menu.classList.toggle('hidden') === false;
+        btn.setAttribute('aria-expanded', String(open));
+      });
+      menu.addEventListener('click', (e) => { if (e.target.closest('button')) close(); });
+      document.addEventListener('click', (e) => { if (!e.target.closest('#moreMenuWrap')) close(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    })();
+
     document.getElementById('clearAllBtn').addEventListener('click', () => {
       if (appState.articles.length && !confirm(`Clear the whole sheet (${appState.articles.length} article block(s)) and the uploaded techpacks?`)) return;
       const undoState = { articles: appState.articles, pages: appState.renderedPages, files: appState.uploadedFiles, raw: appState.lastRawFiles };
@@ -3765,6 +3896,7 @@
       appState.uploadedFiles = [];
       appState.lastRawFiles = [];
       document.getElementById('uploadConsole').classList.add('hidden');
+      setUploadCompact(false);
       renderUploadedFileChips();
       renderSheet();
       renderPdfReferencePages();
