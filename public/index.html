@@ -48,6 +48,11 @@
       vertical-align: middle;
     }
 
+    /* Empty required cell (ARTICLE, SIZE, STAGE/SEASON, COMPONENT, PROCESS, SUPPLIER) */
+    td.cell-missing { background: #fffbeb !important; box-shadow: inset 0 0 0 1px #fcd34d; }
+    /* Briefly highlights a block that was just added */
+    .block-flash { box-shadow: 0 0 0 4px #34d399, 0 10px 30px -10px rgba(16, 185, 129, 0.6); }
+
     .excel-cell-input {
       width: 100%;
       background: transparent;
@@ -429,7 +434,7 @@
       </div>
 
       <!-- Workbook & Model Profile Settings (5 cols) -->
-      <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col justify-between space-y-3">
+      <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col space-y-3">
         <div>
           <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Active Shoe Model Profile</label>
           <div class="flex items-center gap-1.5">
@@ -462,24 +467,15 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Export File Name</label>
-            <input type="text" id="fileNameInput" value="SUBCONT_S2-27_SPEED_9060.xlsx"
-              class="w-full px-3 py-1.5 text-xs font-medium mono rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none" />
-          </div>
-          <div>
-            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Extraction Engine</label>
-            <div class="w-full px-3 py-2 text-xs font-bold rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-              <span class="truncate">100% Offline Local Parser (Free)</span>
-            </div>
-          </div>
+        <div>
+          <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Export File Name</label>
+          <input type="text" id="fileNameInput" value="SUBCONT_S2-27_SPEED_9060.xlsx"
+            class="w-full px-3 py-1.5 text-xs font-medium mono rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none" />
         </div>
 
-        <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+        <div class="!mt-auto pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span id="summaryStats">0 Article Blocks · 0 Component Cards</span>
-          <span class="text-emerald-600 font-semibold">● Exact A4 5-Block Matrix Ready</span>
+          <span id="missingStatus"></span>
         </div>
       </div>
     </div>
@@ -490,19 +486,11 @@
         <div class="flex items-center gap-2">
           <i data-lucide="table" class="w-4 h-4 text-emerald-600"></i>
           <div>
-            <h2 class="text-xs sm:text-sm font-bold text-slate-800">Live Subcontract Sheet Preview & Inline Editor (Dynamic Columns A : J / L / N+)</h2>
+            <h2 class="text-xs sm:text-sm font-bold text-slate-800">Subcontract Sheet</h2>
             <p class="text-[11px] text-slate-500">
               Click any cell to edit individually (including <strong>ARTICLE</strong> &amp; <strong>SIZE</strong> per card), click an Artwork Box and press <kbd class="px-1 py-0.5 bg-slate-200 rounded text-[10px] font-bold">Ctrl+V</kbd> to paste a picture, then click <strong>Print A4 Sheet</strong>.
             </p>
           </div>
-        </div>
-        <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
-          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold border border-indigo-100">
-            <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span> EMBROIDERY (CBMJ)
-          </span>
-          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-semibold border border-amber-100">
-            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> SCREEN PRINT (INHOUSE)
-          </span>
         </div>
       </div>
 
@@ -2663,7 +2651,7 @@
           material: (gridBox ? gridBoxMaterial(gridBox) : '') || parsed.material || fallbackCard?.material || '',
           color: parsed.color || fallbackCard?.color || '',
           process,
-          qty: fallbackCard?.qty || '0',
+          qty: fallbackCard?.qty || '',
           supplier,
           artwork: null
         };
@@ -2693,6 +2681,7 @@
       }
 
       appState.lastRawFiles = files;
+      const firstNewBlock = appState.articles.length;
       let extractedCount = 0;
       let blockCount = 0;
       const noTextFiles = [];
@@ -2788,6 +2777,7 @@
       renderUploadedFileChips();
       renderSheet();
       renderPdfReferencePages();
+      if (appState.articles.length > firstNewBlock) setTimeout(() => revealArticleBlock(firstNewBlock), 150);
 
       if (noTextFiles.length) {
         const names = noTextFiles.join(', ');
@@ -2942,6 +2932,81 @@
     // =========================================================================
     // 7. LIVE SHEET RENDERER, INLINE EDITING & BATCH REORDER
     // =========================================================================
+    // ---- Required cells -------------------------------------------------------------
+    // QTY is left out on purpose: it is usually written by hand on the printed sheet
+    const REQUIRED_FIELDS = ['article', 'size', 'stageSeason', 'component', 'process', 'supplier'];
+    const FIELD_LABELS = { article: 'ARTICLE', size: 'SIZE', stageSeason: 'STAGE/SEASON', component: 'COMPONENT', process: 'PROCESS', supplier: 'SUPPLIER' };
+
+    function cellElement(artIdx, cardIdx, field) {
+      return document.getElementById(field === 'supplier' ? `supInput_${artIdx}_${cardIdx}` : `cell_${artIdx}_${cardIdx}_${field}`);
+    }
+
+    function findMissingCells() {
+      const missing = [];
+      appState.articles.forEach((art, artIdx) => (art.cards || []).forEach((card, cardIdx) => {
+        for (const field of REQUIRED_FIELDS) if (!String(card[field] ?? '').trim()) missing.push({ artIdx, cardIdx, field });
+      }));
+      return missing;
+    }
+
+    // Amber background on empty required cells + a count with a jump link in the summary bar
+    function refreshMissingMarks() {
+      const missing = findMissingCells();
+      const keys = new Set(missing.map(m => `${m.artIdx}_${m.cardIdx}_${m.field}`));
+      appState.articles.forEach((art, artIdx) => (art.cards || []).forEach((_, cardIdx) => {
+        for (const field of REQUIRED_FIELDS) {
+          const td = cellElement(artIdx, cardIdx, field)?.closest('td');
+          if (td) td.classList.toggle('cell-missing', keys.has(`${artIdx}_${cardIdx}_${field}`));
+        }
+      }));
+      const status = document.getElementById('missingStatus');
+      if (!status) return missing;
+      if (!appState.articles.length) {
+        status.replaceChildren();
+      } else if (missing.length) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'font-semibold text-amber-700 hover:text-amber-800 underline underline-offset-2 cursor-pointer';
+        btn.textContent = `⚠ ${missing.length} empty cell(s) · show`;
+        btn.addEventListener('click', () => goToMissingCell(missing[0]));
+        status.replaceChildren(btn);
+      } else {
+        status.innerHTML = '<span class="font-semibold text-emerald-600">✓ All required cells filled</span>';
+      }
+      return missing;
+    }
+
+    function goToMissingCell(m) {
+      const el = m && cellElement(m.artIdx, m.cardIdx, m.field);
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.focus({ preventScroll: true });
+    }
+
+    // Before printing / exporting: say which cells are empty. true = go ahead.
+    function confirmMissingBeforeOutput(action) {
+      const missing = refreshMissingMarks();
+      if (!missing.length) return true;
+      const counts = {};
+      missing.forEach(m => { counts[m.field] = (counts[m.field] || 0) + 1; });
+      const summary = Object.entries(counts).map(([f, n]) => `${FIELD_LABELS[f]} ×${n}`).join(', ');
+      const ok = confirm(`${missing.length} required cell(s) are empty: ${summary}.\n\nOK = ${action} anyway\nCancel = go to the first empty cell`);
+      if (!ok) goToMissingCell(missing[0]);
+      return ok;
+    }
+
+    // Scroll to a block and flash it (used after an upload adds blocks at the bottom)
+    function revealArticleBlock(artIdx) {
+      const el = document.getElementById(`artBlock_${artIdx}`);
+      if (!el) return;
+      // Land just below the sticky top bar, not underneath it
+      const bar = document.querySelector('header');
+      const barH = bar && ['sticky', 'fixed'].includes(getComputedStyle(bar).position) ? bar.offsetHeight : 0;
+      window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - barH - 12, behavior: 'smooth' });
+      el.classList.add('block-flash');
+      setTimeout(() => el.classList.remove('block-flash'), 2400);
+    }
+
     function updateSummaryStats() {
       const statsEl = document.getElementById('summaryStats');
       const totalBlocks = appState.articles.length;
@@ -2957,6 +3022,7 @@
       const syncFields = ['article', 'size', 'stageSeason', 'qty'];
       const prevSlot0Val = art.cards[0]?.[field] ?? '';
       art.cards[cardIdx][field] = value;
+      if (REQUIRED_FIELDS.includes(field)) setTimeout(refreshMissingMarks, 0); // after Slot-1 sync below
 
       if (syncFields.includes(field)) {
         if (cardIdx === 0) {
@@ -3020,7 +3086,7 @@
         material: '',
         color: '',
         process: 'EMBROIDERY',
-        qty: '0',
+        qty: refCard.qty || '',
         supplier: 'CBMJ',
         artwork: null
       });
@@ -3249,6 +3315,7 @@
       updateSummaryStats();
 
       if (!appState.articles.length) {
+        refreshMissingMarks();
         emptyEl.classList.remove('hidden');
         container.classList.add('hidden');
         container.innerHTML = '';
@@ -3402,7 +3469,7 @@
         }).join('');
 
         html += `
-          <div class="bg-white rounded-xl border border-slate-300 shadow-xs overflow-hidden">
+          <div id="artBlock_${artIdx}" class="bg-white rounded-xl border border-slate-300 shadow-xs overflow-hidden transition-shadow">
             <!-- Block Toolbar -->
             <div class="px-3 py-2 bg-slate-800 text-white flex flex-wrap items-center justify-between gap-2 text-xs">
               <div class="flex items-center gap-2 flex-wrap">
@@ -3470,6 +3537,7 @@
 
       container.innerHTML = html;
       container.querySelectorAll('textarea.excel-cell-input').forEach(autoSizeTextarea);
+      refreshMissingMarks();
       refreshIcons();
     }
 
@@ -3662,7 +3730,7 @@
         material: '',
         color: '',
         process: slot.defaultProcess || 'EMBROIDERY',
-        qty: '1 PRS',
+        qty: '',
         supplier: slot.defaultSupplier || 'CBMJ',
         artwork: null
       }));
@@ -3799,6 +3867,7 @@
         showToast('Add at least 1 article block (Add Blank Article) before printing.', 'warning');
         return;
       }
+      if (!confirmMissingBeforeOutput('print')) return;
       buildExactPrintSheet();
       window.print();
     });
@@ -3827,6 +3896,7 @@
         showToast('Add at least 1 article block (Add Blank Article) before exporting.', 'warning');
         return;
       }
+      if (!confirmMissingBeforeOutput('export')) return;
       if (!window.ExcelJS) {
         showToast('ExcelJS library is not loaded.', 'error');
         return;
