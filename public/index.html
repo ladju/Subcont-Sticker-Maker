@@ -471,7 +471,7 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div class="relative">
             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Team Header (Row 1)</label>
             <div class="flex items-center rounded-lg border border-slate-300 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 overflow-hidden" data-picker-anchor>
@@ -488,8 +488,20 @@
             <div id="teamColorMenu" class="hidden absolute left-0 top-full mt-1 z-40 w-60 bg-white rounded-xl shadow-2xl border border-slate-200 p-3"></div>
           </div>
           <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1" for="sheetStageInput">Stage / Season</label>
+            <div class="flex items-center rounded-lg border border-slate-300 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 overflow-hidden" data-picker-anchor>
+              <input type="text" id="sheetStageInput" value="" autocomplete="off" placeholder="e.g. LINE CFM S128"
+                title="Fills STAGE/SEASON on every block and goes into the file name"
+                onfocus="openSheetStagePicker()" onclick="openSheetStagePicker()" onchange="commitSheetStage(this.value)"
+                onkeydown="if (event.key === 'Enter') { event.preventDefault(); this.blur(); }"
+                class="w-full min-w-0 px-3 py-1.5 text-xs font-bold outline-none uppercase" />
+              <button type="button" tabindex="-1" onclick="openSheetStagePicker()" title="Pick stage and season"
+                class="px-2 py-1.5 text-[11px] bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 border-l border-slate-300 cursor-pointer shrink-0">▾</button>
+            </div>
+          </div>
+          <div>
             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Excel Worksheet Tab</label>
-            <input type="text" id="sheetNameInput" value="" placeholder="Set by the model"
+            <input type="text" id="sheetNameInput" value="" placeholder="Set by the model" oninput="refreshAutoFileName()"
               class="w-full px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none uppercase" />
           </div>
         </div>
@@ -497,6 +509,7 @@
         <div>
           <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Export File Name</label>
           <input type="text" id="fileNameInput" value="" placeholder="Set by the model"
+            oninput="fileNameEditedByUser = this.value.trim() !== ''" title="Built from the worksheet tab and stage/season. Type your own name to override."
             class="w-full px-3 py-1.5 text-xs font-medium mono rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none" />
         </div>
 
@@ -1556,6 +1569,88 @@
       document.getElementById('headerModelBtn')?.classList.toggle('model-unpicked', !picked);
     }
 
+    // ---- Sheet STAGE / SEASON (fills every block) and the automatic export file name ----
+    let fileNameEditedByUser = false;
+    function refreshAutoFileName() {
+      if (fileNameEditedByUser) return;
+      const part = v => String(v || '').trim().toUpperCase().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '_');
+      const tab = part(document.getElementById('sheetNameInput').value);
+      const stage = part(document.getElementById('sheetStageInput')?.value);
+      document.getElementById('fileNameInput').value = tab ? `SUBCONT_${[tab, stage].filter(Boolean).join('_')}.xlsx` : '';
+    }
+
+    function getSheetStage() {
+      return (document.getElementById('sheetStageInput')?.value || '').trim();
+    }
+
+    // Set the box (and file name) without touching the blocks
+    function setSheetStageBox(value) {
+      const input = document.getElementById('sheetStageInput');
+      if (!input) return;
+      input.value = value || '';
+      input.dataset.committed = input.value;
+      refreshAutoFileName();
+    }
+
+    // User picked/typed a stage/season: fill it on every block (Undo available)
+    function commitSheetStage(raw) {
+      const value = normalizeStageSeason(raw);
+      const prevBox = document.getElementById('sheetStageInput').dataset.committed || '';
+      document.getElementById('sheetStageInput').dataset.committed = value;
+      setSheetStageBox(value);
+      if (!value || !appState.articles.length) return scheduleWorkspaceSave();
+      const before = appState.articles.map(a => a.cards.map(c => c.stageSeason));
+      let changed = 0;
+      appState.articles.forEach(a => a.cards.forEach(c => { if (c.stageSeason !== value) { c.stageSeason = value; changed++; } }));
+      if (!changed) return scheduleWorkspaceSave();
+      renderSheet();
+      showToast(`STAGE/SEASON set to ${value} on ${appState.articles.length} block(s)`, 'info', {
+        label: 'Undo',
+        onClick: () => {
+          appState.articles.forEach((a, i) => a.cards.forEach((c, j) => { if (before[i] && j < before[i].length) c.stageSeason = before[i][j]; }));
+          document.getElementById('sheetStageInput').dataset.committed = prevBox;
+          setSheetStageBox(prevBox);
+          renderSheet();
+        }
+      });
+    }
+
+    // New blocks: empty STAGE/SEASON takes the sheet's; an empty sheet box takes the first one found
+    function syncNewBlocksWithSheetStage(fromIdx) {
+      const sheet = getSheetStage();
+      const fresh = appState.articles.slice(fromIdx);
+      if (sheet) {
+        fresh.forEach(a => a.cards.forEach(c => { if (!String(c.stageSeason || '').trim()) c.stageSeason = sheet; }));
+      } else {
+        const found = fresh.map(a => a.cards[0]?.stageSeason).find(v => String(v || '').trim());
+        if (found) setSheetStageBox(found);
+      }
+    }
+
+    function openSheetStagePicker() {
+      const inputId = 'sheetStageInput';
+      const input = document.getElementById(inputId);
+      if (!input) return;
+      const current = input.value.trim().toUpperCase();
+      const stage = findStage(current);
+      const season = findSeason(current);
+      const pick = (newStage, newSeason, isSeasonPick) => {
+        input.value = formatStageSeason(newStage, newSeason);
+        if (isSeasonPick && newStage) { closeCellPicker(); commitSheetStage(input.value); }
+        else { refreshAutoFileName(); openSheetStagePicker(); }
+      };
+      const row = document.createElement('div');
+      row.className = 'flex items-start divide-x divide-slate-100';
+      row.appendChild(pickerSection('Stage', STAGE_OPTIONS, opt => opt === stage, opt => pick(opt, season, false)));
+      const seasonCol = document.createElement('div');
+      getSeasonGroups().forEach(g => seasonCol.appendChild(pickerSection(g.title, g.options, opt => opt === season, opt => pick(stage, opt, true), 2)));
+      row.appendChild(seasonCol);
+      const hint = document.createElement('div');
+      hint.className = 'border-t border-slate-100 mt-1 px-3 pt-1.5 pb-1 text-[10px] text-slate-400';
+      hint.textContent = 'Fills STAGE/SEASON on every block · or type, e.g. "lcfm s128"';
+      showPickerMenu(inputId, [row, hint], {});
+    }
+
     function hasPickedModel() {
       return !!appState.activeModelId && appState.modelProfiles.some(m => m.id === appState.activeModelId);
     }
@@ -1566,7 +1661,8 @@
       if (!profile) return;
       appState.activeModelId = profile.id;
       document.getElementById('sheetNameInput').value = profile.sheetTab || profile.name;
-      document.getElementById('fileNameInput').value = `SUBCONT_${(profile.sheetTab || profile.name).replace(/\s+/g, '_')}.xlsx`;
+      fileNameEditedByUser = false;
+      refreshAutoFileName();
       syncModelProfileSelectors();
       if (!quiet) showToast(`Model: ${profile.name}`, 'info');
     }
@@ -1809,7 +1905,8 @@
 
       appState.activeModelId = profile.id;
       document.getElementById('sheetNameInput').value = profile.sheetTab;
-      document.getElementById('fileNameInput').value = `SUBCONT_${profile.sheetTab.replace(/\s+/g, '_')}.xlsx`;
+      fileNameEditedByUser = false;
+      refreshAutoFileName();
 
       saveModelProfilesToStorage(appState.modelProfiles);
       syncModelProfileSelectors();
@@ -3101,6 +3198,7 @@
         }
       }
 
+      syncNewBlocksWithSheetStage(firstNewBlock);
       renderUploadedFileChips();
       renderSheet();
       renderPdfReferencePages();
@@ -3625,7 +3723,8 @@
       clearTimeout(workspaceSaveTimer);
       workspaceSaveTimer = null;
       if (!workspaceRestored || !window.indexedDB) return;
-      const data = { savedAt: Date.now(), articles: JSON.parse(JSON.stringify(appState.articles)) };
+      const data = { savedAt: Date.now(), articles: JSON.parse(JSON.stringify(appState.articles)), sheetStage: getSheetStage(),
+        sheetTab: document.getElementById('sheetNameInput').value, fileName: fileNameEditedByUser ? document.getElementById('fileNameInput').value : '' };
       workspacePut('sheet', data).catch(err => console.warn('Autosave failed:', err));
     }
 
@@ -3645,6 +3744,12 @@
           const names = [...new Set(saved.map(a => a.modelName).filter(Boolean))];
           const prev = names.length === 1 && appState.modelProfiles.find(m => m.name === names[0]);
           if (prev && !hasPickedModel()) setActiveModel(prev.id, { quiet: true }); // the model you picked last time
+          if (typeof data.sheetTab === 'string' && data.sheetTab) document.getElementById('sheetNameInput').value = data.sheetTab;
+          setSheetStageBox(typeof data.sheetStage === 'string' ? data.sheetStage : (saved[0]?.cards?.[0]?.stageSeason || ''));
+          if (typeof data.fileName === 'string' && data.fileName) {
+            document.getElementById('fileNameInput').value = data.fileName;
+            fileNameEditedByUser = true;
+          }
           renderSheet();
           const when = new Date(data.savedAt).toLocaleString();
           showToast(`Restored your sheet from ${when} (${saved.length} block(s)).`, 'success');
@@ -4119,6 +4224,7 @@
     function startManualArticle() {
       if (!hasPickedModel()) return openModelPicker(startManualArticle, 'Which model is this article for?');
       appState.articles.push(createBlankArticleBlock());
+      syncNewBlocksWithSheetStage(appState.articles.length - 1);
       renderSheet();
       const newIdx = appState.articles.length - 1;
       const firstCell = document.getElementById(`cell_${newIdx}_0_article`);
