@@ -49,6 +49,9 @@
     }
 
     /* Empty required cell (ARTICLE, SIZE, STAGE/SEASON, COMPONENT, PROCESS, SUPPLIER) */
+    .model-unpicked { background: #f59e0b !important; color: #1f2937 !important; border-color: #d97706 !important; animation: modelPulse 1.6s ease-in-out 3; }
+    select.model-unpicked { background: #fffbeb !important; color: #92400e !important; }
+    @keyframes modelPulse { 50% { box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.35); } }
     td.cell-missing { background: #fffbeb !important; box-shadow: inset 0 0 0 1px #fcd34d; }
     /* Briefly highlights a block that was just added */
     .block-flash { box-shadow: 0 0 0 4px #34d399, 0 10px 30px -10px rgba(16, 185, 129, 0.6); }
@@ -317,10 +320,11 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <button type="button" onclick="openModelProfileModal()"
+        <button type="button" id="headerModelBtn" onclick="openModelPicker()" title="Change model"
           class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-400/30 transition cursor-pointer shadow-xs">
-          <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
-          <span>Model Profile: <strong id="headerModelBadge">9060</strong></span>
+          <i data-lucide="footprints" class="w-3.5 h-3.5"></i>
+          <span>Model: <strong id="headerModelBadge">Pick a model</strong></span>
+          <span class="text-[10px] opacity-80">▾</span>
         </button>
 
         <button type="button" id="addBlankArticleBtn"
@@ -451,18 +455,18 @@
         <div id="uploadedFilesBar" class="mt-3 flex flex-wrap items-center gap-2 empty:hidden"></div>
       </div>
 
-      <!-- Workbook & Model Profile Settings (5 cols) -->
+      <!-- Workbook & Model Settings (5 cols) -->
       <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col space-y-3">
         <div>
-          <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Active Shoe Model Profile</label>
+          <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Model</label>
           <div class="flex items-center gap-1.5">
             <select id="activeModelSelect"
               class="flex-1 min-w-0 px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:border-indigo-500 outline-none uppercase">
             </select>
             <button type="button" onclick="openModelProfileModal()"
               class="px-3 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shrink-0 transition cursor-pointer"
-              title="Edit Model BOM Rules & Component Templates">
-              Model Rules
+              title="Edit this model: article prefixes, sizes, columns and templates">
+              Edit Model
             </button>
           </div>
         </div>
@@ -485,14 +489,14 @@
           </div>
           <div>
             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Excel Worksheet Tab</label>
-            <input type="text" id="sheetNameInput" value="SPEED 9060"
+            <input type="text" id="sheetNameInput" value="" placeholder="Set by the model"
               class="w-full px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none uppercase" />
           </div>
         </div>
 
         <div>
           <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Export File Name</label>
-          <input type="text" id="fileNameInput" value="SUBCONT_S2-27_SPEED_9060.xlsx"
+          <input type="text" id="fileNameInput" value="" placeholder="Set by the model"
             class="w-full px-3 py-1.5 text-xs font-medium mono rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none" />
         </div>
 
@@ -524,7 +528,7 @@
         </div>
         <h3 class="text-sm font-bold text-slate-800">No Articles Yet</h3>
         <p class="text-xs text-slate-500 max-w-md mx-auto mt-1">
-          Start a sheet by hand: click <strong>Add Blank Article</strong> and type into the cells. A techpack PDF is optional; upload one only if you want the cells auto-filled from your Model Rules.
+          Start a sheet by hand: click <strong>Add Blank Article</strong> and type into the cells. A techpack PDF is optional; upload one only if you want the cells auto-filled for your model.
         </p>
         <div class="mt-4 flex flex-wrap justify-center gap-2">
           <button type="button" onclick="startManualArticle()"
@@ -687,7 +691,30 @@
     </div>
   </div>
 
-  <!-- Shoe Model Rules & Component Templates Modal -->
+  <!-- "Which model?" picker -->
+  <div id="modelPickerModal" class="hidden fixed inset-0 z-[60] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 no-print"
+    onclick="if (event.target === this) closeModelPicker()">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full p-5">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-base font-extrabold text-slate-800">Which model?</h3>
+          <p id="modelPickerHint" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <button type="button" onclick="closeModelPicker()" class="text-slate-400 hover:text-slate-700 text-lg leading-none cursor-pointer" title="Cancel">✕</button>
+      </div>
+      <input type="text" id="modelPickerSearch" placeholder="Search models…" autocomplete="off"
+        oninput="renderModelPickerList()"
+        onkeydown="if (event.key === 'Enter') { const b = document.querySelector('#modelPickerList button'); if (b) b.click(); } else if (event.key === 'Escape') closeModelPicker();"
+        class="mt-3 w-full px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 uppercase outline-none focus:border-indigo-500" />
+      <div id="modelPickerList" class="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-72 overflow-y-auto p-0.5"></div>
+      <div class="mt-4 flex items-center justify-between">
+        <button type="button" onclick="newModelFromPicker()" class="px-3 py-1.5 rounded-lg text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 cursor-pointer">+ New model</button>
+        <button type="button" onclick="closeModelPicker()" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-white border border-slate-300 hover:bg-slate-100 cursor-pointer">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Model editor (prefixes, sizes, columns & templates) -->
   <div id="modelProfileModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 no-print">
     <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
       <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
@@ -696,8 +723,8 @@
             <i data-lucide="cpu" class="w-4 h-4 text-white"></i>
           </div>
           <div>
-            <h3 class="text-sm font-bold">Shoe Model Rules &amp; Component Templates</h3>
-            <p class="text-[11px] text-slate-400">Configure BOM keyword mappings, add 5, 6, or 7+ components (e.g. 204L Adult), or delete/reset models</p>
+            <h3 class="text-sm font-bold">Edit Models</h3>
+            <p class="text-[11px] text-slate-400">Each model sets its article prefixes, sizes, columns (components) and saved templates</p>
           </div>
         </div>
         <button type="button" onclick="closeModelProfileModal()" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white cursor-pointer">
@@ -801,7 +828,7 @@
               <span>Saved Template Examples in This Profile: <strong id="profileExampleCount">0</strong> template(s)</span>
             </div>
             <p class="text-[11px] text-indigo-700 mt-0.5">
-              Tip: Edit any extracted block on the main screen and click <strong>"Save as Model Rule"</strong> on that block to save its material/color/supplier layout as a reusable fallback template.
+              Tip: Edit any extracted block on the main screen and click <strong>"Save to Model"</strong> on that block to save its material/color/supplier layout as a reusable fallback template.
             </p>
           </div>
           <button type="button" onclick="clearProfileExamples()"
@@ -823,7 +850,7 @@
           </button>
           <button type="button" onclick="saveEditingModelProfile()"
             class="px-4 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-xs cursor-pointer">
-            Save &amp; Activate Profile
+            Save &amp; Use This Model
           </button>
         </div>
       </div>
@@ -1367,8 +1394,8 @@
               localStorage.setItem(MODEL_PROFILES_STORAGE_KEY, JSON.stringify(appState.modelProfiles));
             } catch (e) { /* ignore */ }
 
-            if (!appState.modelProfiles.some(m => m.id === appState.activeModelId)) {
-              appState.activeModelId = appState.modelProfiles[0]?.id || 'model_9060';
+            if (appState.activeModelId && !appState.modelProfiles.some(m => m.id === appState.activeModelId)) {
+              appState.activeModelId = ''; // the picked model was deleted elsewhere: ask again
             }
             if (typeof syncModelProfileSelectors === 'function') {
               syncModelProfileSelectors();
@@ -1379,7 +1406,7 @@
               populateModelProfileModal();
             }
             if (!isOwnWrite && !doc.metadata.hasPendingWrites && typeof showToast === 'function') {
-              showToast('Model rules updated from team sync', 'info');
+              showToast('Models updated from team sync', 'info');
             }
           } finally {
             isApplyingRemoteSync = false;
@@ -1436,18 +1463,14 @@
       teamColors: loadTeamColors(),
       processes: loadSharedList('processes'),
       modelProfiles: loadModelProfiles(),
-      activeModelId: 'model_9060',
+      activeModelId: '', // nothing until the user picks a model (never switched automatically)
       activeCropTarget: null,
       cropRect: null,
       isDraggingCrop: false,
       cropStart: { x: 0, y: 0 }
     };
 
-    if (!appState.modelProfiles.some(m => m.id === appState.activeModelId)) {
-      appState.activeModelId = appState.modelProfiles[0]?.id || 'model_9060';
-    }
-
-    let editingModelProfileId = appState.activeModelId;
+    let editingModelProfileId = appState.modelProfiles[0]?.id || '';
     let editingSlotsDraft = [];
 
     function getActiveModelProfile() {
@@ -1521,29 +1544,97 @@
       const headerBadge = document.getElementById('headerModelBadge');
       const activeProfile = getActiveModelProfile();
 
+      const picked = hasPickedModel();
       if (activeSelect) {
-        activeSelect.innerHTML = appState.modelProfiles.map(m =>
-          `<option value="${escapeHtml(m.id)}" ${m.id === appState.activeModelId ? 'selected' : ''}>${escapeHtml(m.name)} (${m.slots.length} cols · ${(m.examples || []).length} templates)</option>`
-        ).join('');
+        activeSelect.innerHTML = (picked ? '' : '<option value="" selected disabled>— Pick a model —</option>') +
+          appState.modelProfiles.map(m =>
+            `<option value="${escapeHtml(m.id)}" ${m.id === appState.activeModelId ? 'selected' : ''}>${escapeHtml(m.name)} (${m.slots.length} columns)</option>`
+          ).join('');
+        activeSelect.classList.toggle('model-unpicked', !picked);
       }
-      if (headerBadge && activeProfile) {
-        headerBadge.textContent = activeProfile.name;
+      if (headerBadge) headerBadge.textContent = picked ? activeProfile.name : 'Pick a model';
+      document.getElementById('headerModelBtn')?.classList.toggle('model-unpicked', !picked);
+    }
+
+    function hasPickedModel() {
+      return !!appState.activeModelId && appState.modelProfiles.some(m => m.id === appState.activeModelId);
+    }
+
+    // The one place the model changes: the user picks it (select, header button or the picker dialog)
+    function setActiveModel(id, { quiet = false } = {}) {
+      const profile = appState.modelProfiles.find(m => m.id === id);
+      if (!profile) return;
+      appState.activeModelId = profile.id;
+      document.getElementById('sheetNameInput').value = profile.sheetTab || profile.name;
+      document.getElementById('fileNameInput').value = `SUBCONT_${(profile.sheetTab || profile.name).replace(/\s+/g, '_')}.xlsx`;
+      syncModelProfileSelectors();
+      if (!quiet) showToast(`Model: ${profile.name}`, 'info');
+    }
+
+    document.getElementById('activeModelSelect').addEventListener('change', (e) => setActiveModel(e.target.value));
+
+    // ---- "Which model?" dialog: shown before an upload / blank article when no model is picked ----
+    let modelPickerThen = null;
+    function openModelPicker(then = null, reason = '') {
+      modelPickerThen = typeof then === 'function' ? then : null;
+      document.getElementById('modelPickerHint').textContent = reason ||
+        'The model decides the columns, sizes and templates used for your techpacks. It only changes when you change it.';
+      document.getElementById('modelPickerSearch').value = '';
+      renderModelPickerList();
+      document.getElementById('modelPickerModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('modelPickerSearch').focus(), 30);
+    }
+
+    function closeModelPicker() {
+      modelPickerThen = null;
+      document.getElementById('modelPickerModal').classList.add('hidden');
+    }
+
+    function renderModelPickerList() {
+      const q = document.getElementById('modelPickerSearch').value.trim().toUpperCase();
+      const list = document.getElementById('modelPickerList');
+      const models = appState.modelProfiles.filter(m => !q || m.name.toUpperCase().includes(q) ||
+        (m.prefixes || []).some(p => String(p).toUpperCase().includes(q)));
+      list.replaceChildren(...models.map(m => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.modelId = m.id;
+        const active = m.id === appState.activeModelId;
+        b.className = 'text-left px-3 py-2.5 rounded-xl border transition cursor-pointer ' +
+          (active ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-200' : 'border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/50');
+        const name = document.createElement('div');
+        name.className = 'text-sm font-extrabold text-slate-800 uppercase';
+        name.textContent = m.name;
+        const meta = document.createElement('div');
+        meta.className = 'text-[10px] font-semibold text-slate-400';
+        meta.textContent = `${m.slots.length} columns${(m.sizes || []).length ? ` · ${m.sizes.length} sizes` : ''}`;
+        b.append(name, meta);
+        b.addEventListener('click', () => pickModelFromDialog(m.id));
+        return b;
+      }));
+      if (!models.length) {
+        const none = document.createElement('div');
+        none.className = 'col-span-full text-xs text-slate-400 py-4 text-center';
+        none.textContent = 'No model matches. Click "+ New model" to add it.';
+        list.appendChild(none);
       }
     }
 
-    document.getElementById('activeModelSelect').addEventListener('change', (e) => {
-      appState.activeModelId = e.target.value;
-      const profile = getActiveModelProfile();
-      if (profile) {
-        document.getElementById('sheetNameInput').value = profile.sheetTab || profile.name;
-        document.getElementById('fileNameInput').value = `SUBCONT_${(profile.sheetTab || profile.name).replace(/\s+/g, '_')}.xlsx`;
-      }
-      syncModelProfileSelectors();
-      showToast(`Activated Model Profile: ${profile?.name || ''}`, 'info');
-    });
+    function pickModelFromDialog(id) {
+      const then = modelPickerThen;
+      closeModelPicker();
+      setActiveModel(id);
+      if (then) then();
+    }
+
+    function newModelFromPicker() {
+      closeModelPicker();
+      openModelProfileModal();
+      createNewModelProfile();
+    }
 
     function openModelProfileModal(profileId) {
-      editingModelProfileId = typeof profileId === 'string' ? profileId : appState.activeModelId;
+      editingModelProfileId = typeof profileId === 'string' ? profileId : (appState.activeModelId || appState.modelProfiles[0]?.id || '');
       populateModelProfileModal();
       document.getElementById('modelProfileModal').classList.remove('hidden');
       refreshIcons();
@@ -1567,7 +1658,7 @@
       document.getElementById('profileNameInput').value = profile.name || '';
       document.getElementById('profilePrefixesInput').value = (profile.prefixes || []).join(', ');
       document.getElementById('profileSheetTabInput').value = profile.sheetTab || '';
-      // No sizes saved yet: offer the defaults for this model's prefixes (saved on Save & Activate)
+      // No sizes saved yet: offer the defaults for this model's prefixes (saved on Save & Use This Model)
       document.getElementById('profileSizesInput').value = getProfileSizes(profile).join(', ');
       document.getElementById('profileExampleCount').textContent = (profile.examples || []).length;
 
@@ -1674,12 +1765,12 @@
       editingModelProfileId = id;
       populateModelProfileModal();
       syncModelProfileSelectors();
-      showToast('Created new model profile — customize and click Save & Activate.', 'info');
+      showToast('Created a new model — customize and click Save & Use This Model.', 'info');
     }
 
     function deleteEditingModelProfile() {
       if (appState.modelProfiles.length <= 1) {
-        showToast('At least one model profile must remain.', 'warning');
+        showToast('At least one model must remain.', 'warning');
         return;
       }
       const idx = appState.modelProfiles.findIndex(m => m.id === editingModelProfileId);
@@ -1687,13 +1778,13 @@
       const removed = appState.modelProfiles[idx];
       appState.modelProfiles.splice(idx, 1);
       if (appState.activeModelId === removed.id) {
-        appState.activeModelId = appState.modelProfiles[0].id;
+        appState.activeModelId = '';
       }
       editingModelProfileId = appState.modelProfiles[0].id;
       saveModelProfilesToStorage(appState.modelProfiles);
       populateModelProfileModal();
       syncModelProfileSelectors();
-      showToast(`Deleted model profile: ${removed.name}`, 'info');
+      showToast(`Deleted model: ${removed.name}`, 'info');
     }
 
     function saveEditingModelProfile() {
@@ -1723,7 +1814,7 @@
       saveModelProfilesToStorage(appState.modelProfiles);
       syncModelProfileSelectors();
       closeModelProfileModal();
-      showToast(`Saved & activated Model Profile: ${profile.name} (${profile.slots.length} columns)`, 'success');
+      showToast(`Saved model ${profile.name} (${profile.slots.length} columns) and picked it`, 'success');
     }
 
     function clearProfileExamples() {
@@ -1738,12 +1829,12 @@
 
     function resetDefaultModelProfiles() {
       appState.modelProfiles = JSON.parse(JSON.stringify(DEFAULT_MODEL_PROFILES));
-      appState.activeModelId = appState.modelProfiles[0].id;
-      editingModelProfileId = appState.activeModelId;
+      if (!appState.modelProfiles.some(m => m.id === appState.activeModelId)) appState.activeModelId = '';
+      editingModelProfileId = appState.activeModelId || appState.modelProfiles[0].id;
       saveModelProfilesToStorage(appState.modelProfiles);
       populateModelProfileModal();
       syncModelProfileSelectors();
-      showToast('Restored default shoe model profiles (9060, 204L, 1906R, 2002R).', 'success');
+      showToast('Restored the default models (9060, 204L, 1906R, 2002R).', 'success');
     }
 
     function exportModelProfilesJson() {
@@ -1779,12 +1870,12 @@
             appState.suppliers = sanitizeSuppliersList(parsed.suppliers);
             saveSuppliersToStorage(appState.suppliers);
           }
-          appState.activeModelId = appState.modelProfiles[0].id;
-          editingModelProfileId = appState.activeModelId;
+          if (!appState.modelProfiles.some(m => m.id === appState.activeModelId)) appState.activeModelId = '';
+          editingModelProfileId = appState.activeModelId || appState.modelProfiles[0].id;
           saveModelProfilesToStorage(appState.modelProfiles);
           populateModelProfileModal();
           syncModelProfileSelectors();
-          showToast(`Imported ${sanitizedProfiles.length} model profile(s)!`, 'success');
+          showToast(`Imported ${sanitizedProfiles.length} model(s)!`, 'success');
         } catch (err) {
           showToast('Failed to import JSON: ' + err.message, 'error');
         }
@@ -2030,12 +2121,12 @@
         } else {
           const note = document.createElement('div');
           note.className = 'px-3 py-2 text-[11px] text-slate-500 max-w-[220px]';
-          note.textContent = `No sizes saved for ${profile?.name || 'this model'} yet. Type a size, or add sizes in Model Rules.`;
+          note.textContent = `No sizes saved for ${profile?.name || 'this model'} yet. Type a size, or add sizes with Edit Model.`;
           children.push(note);
         }
         const foot = document.createElement('div');
         foot.className = 'border-t border-slate-100 mt-1 pt-1 px-2';
-        const editBtn = pickerButton('+ Edit sizes in Model Rules…', false, () => {
+        const editBtn = pickerButton('+ Edit sizes in this model…', false, () => {
           closeCellPicker();
           openModelProfileModal(getArticleProfile(appState.articles[artIdx])?.id);
         });
@@ -2352,16 +2443,26 @@
     // =========================================================================
     // 5. 100% OFFLINE SPATIAL PDF EXTRACTION ENGINE
     // =========================================================================
-    function detectBestModelProfile(fileName, fullText) {
-      const combined = `${fileName || ''} ${fullText || ''}`.toUpperCase();
-      for (const profile of appState.modelProfiles) {
-        for (const pref of (profile.prefixes || [])) {
-          if (pref && combined.includes(pref.toUpperCase())) {
-            return profile;
-          }
-        }
-      }
-      return getActiveModelProfile();
+    // Another model whose prefixes match the techpack's article codes while the picked one matches none
+    function suggestOtherModel(picked, codes) {
+      const clean = (codes || []).map(c => String(c).toUpperCase()).filter(Boolean);
+      if (!picked || !clean.length) return null;
+      const matches = (m) => clean.some(code => (m.prefixes || []).some(p => p && code.startsWith(String(p).toUpperCase())));
+      if (matches(picked)) return null;
+      return appState.modelProfiles.find(m => m.id !== picked.id && matches(m)) || null;
+    }
+
+    // Model named in the file name, e.g. KIDS_990V7_S128_LCFM_2026-12-17.pdf -> 990V7.
+    // Only whole words of the file name count (a gender letter in front is allowed: U990V7),
+    // never numbers found inside the PDF. Two or more different matches -> null (ask the user).
+    function normModelName(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+    function detectModelFromFileName(fileName) {
+      const words = String(fileName || '').replace(/\.pdf$/i, '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+      const found = appState.modelProfiles.filter(m => {
+        const name = normModelName(m.name);
+        return name.length >= 3 && words.some(w => w === name || (w.length === name.length + 1 && /^[GUPIMW]/.test(w) && w.slice(1) === name));
+      });
+      return found.length === 1 ? found[0] : null;
     }
 
     function detectArticleCode(fileName, fullText) {
@@ -2887,6 +2988,14 @@
         showToast('Please select or drop valid .pdf techpack files.', 'warning');
         return;
       }
+      // The model comes from the file name when it names one; otherwise from the user's pick (asked once)
+      const undetected = files.filter(f => !detectModelFromFileName(f.name));
+      if (undetected.length && !hasPickedModel()) {
+        const n = undetected.length;
+        const names = n === 1 ? `"${undetected[0].name}"` : `${n} of the techpacks`;
+        openModelPicker(() => handlePdfFiles(files), `Which model is ${names}? The file name doesn't say. (Tip: a file name like KIDS_990V7_S128.pdf picks the model by itself.)`);
+        return;
+      }
 
       if (!window.pdfjsLib) {
         showToast('PDF.js library did not load. Please check your connection or use an Offline Bundle.', 'error');
@@ -2959,12 +3068,16 @@
             }
           }
 
-          const matchedProfile = detectBestModelProfile(file.name, allLines.join(' '));
-          if (matchedProfile && matchedProfile.id !== appState.activeModelId) {
-            appState.activeModelId = matchedProfile.id;
-            document.getElementById('sheetNameInput').value = matchedProfile.sheetTab || matchedProfile.name;
-            document.getElementById('fileNameInput').value = `SUBCONT_${(matchedProfile.sheetTab || matchedProfile.name).replace(/\s+/g, '_')}.xlsx`;
-            syncModelProfileSelectors();
+          // File name names a model -> use it (and show it as the picked model). Otherwise the picked model.
+          const fromName = detectModelFromFileName(file.name);
+          if (fromName && fromName.id !== appState.activeModelId) {
+            setActiveModel(fromName.id, { quiet: true });
+            showToast(`Model ${fromName.name} (from the file name)`, 'info');
+          }
+          const matchedProfile = fromName || getActiveModelProfile();
+          const otherModel = fromName ? null : suggestOtherModel(matchedProfile, articleNumbers.map(a => a.code));
+          if (otherModel) {
+            showToast(`${file.name}: the article codes look like ${otherModel.name}, but ${matchedProfile.name} is picked. Kept ${matchedProfile.name}; change the model and upload again if it is wrong.`, 'warning');
           }
 
           // Kids techpacks list several article numbers: grade lace / pre lace / pre H&L share one block
@@ -3007,7 +3120,7 @@
         setUploadCompact(true);
       } else {
         setExtractionProgress(100, `Finished reading PDF(s) — 0 article blocks extracted.`, 'stopped');
-        setUploadBanner(`PDF read complete, but 0 article blocks were extracted. Check your Model Rules or click "Add Blank Article".`, 'warning', true);
+        setUploadBanner(`PDF read complete, but 0 article blocks were extracted. Check the model (Edit Model) or click "Add Blank Article".`, 'warning', true);
       }
     }
 
@@ -3529,6 +3642,9 @@
         if (saved.length && !appState.articles.length) {
           saved.forEach(a => a.cards.forEach(c => { if (c.artwork && !isSafeArtworkDataUrl(c.artwork)) c.artwork = null; }));
           appState.articles = saved;
+          const names = [...new Set(saved.map(a => a.modelName).filter(Boolean))];
+          const prev = names.length === 1 && appState.modelProfiles.find(m => m.name === names[0]);
+          if (prev && !hasPickedModel()) setActiveModel(prev.id, { quiet: true }); // the model you picked last time
           renderSheet();
           const when = new Date(data.savedAt).toLocaleString();
           showToast(`Restored your sheet from ${when} (${saved.length} block(s)).`, 'success');
@@ -3742,8 +3858,8 @@
                 </button>
                 <button type="button" onclick="saveBlockAsModelRule(${artIdx})"
                   class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold cursor-pointer"
-                  title="Save this block's components/materials/suppliers as a fallback template in the active Model Profile">
-                  Save as Model Rule
+                  title="Save this block's components/materials/suppliers as a template in its model">
+                  Save to Model
                 </button>
                 <button type="button" onclick="duplicateArticleBlock(${artIdx})"
                   class="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-slate-200 text-[11px] font-semibold cursor-pointer">
@@ -4001,6 +4117,7 @@
     }
 
     function startManualArticle() {
+      if (!hasPickedModel()) return openModelPicker(startManualArticle, 'Which model is this article for?');
       appState.articles.push(createBlankArticleBlock());
       renderSheet();
       const newIdx = appState.articles.length - 1;
@@ -4429,7 +4546,7 @@
         if (missingLibs.length) {
           showToast(`Offline bundle downloaded, but ${missingLibs.join(', ')} could not be included, so it still needs internet for those parts. Connect and try again for a fully offline copy.`, 'warning');
         } else {
-          showToast('Downloaded Parkland_Techpack_Subcont_OFFLINE.html (with your Model Rules baked in)!', 'success');
+          showToast('Downloaded Parkland_Techpack_Subcont_OFFLINE.html (with your models baked in)!', 'success');
         }
       } catch (err) {
         showToast('Offline bundle error: ' + err.message, 'error');
