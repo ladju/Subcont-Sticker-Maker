@@ -457,20 +457,6 @@
 
       <!-- Workbook & Model Settings (5 cols) -->
       <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col space-y-3">
-        <div>
-          <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Model</label>
-          <div class="flex items-center gap-1.5">
-            <select id="activeModelSelect"
-              class="flex-1 min-w-0 px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:border-indigo-500 outline-none uppercase">
-            </select>
-            <button type="button" onclick="openModelProfileModal()"
-              class="px-3 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shrink-0 transition cursor-pointer"
-              title="Edit this model: article prefixes, sizes, columns and templates">
-              Edit Model
-            </button>
-          </div>
-        </div>
-
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div class="relative">
             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Team Header (Row 1)</label>
@@ -720,8 +706,12 @@
         onkeydown="if (event.key === 'Enter') { const b = document.querySelector('#modelPickerList button'); if (b) b.click(); } else if (event.key === 'Escape') closeModelPicker();"
         class="mt-3 w-full px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 uppercase outline-none focus:border-indigo-500" />
       <div id="modelPickerList" class="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-72 overflow-y-auto p-0.5"></div>
-      <div class="mt-4 flex items-center justify-between">
-        <button type="button" onclick="newModelFromPicker()" class="px-3 py-1.5 rounded-lg text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 cursor-pointer">+ New model</button>
+      <div class="mt-4 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="newModelFromPicker()" class="px-3 py-1.5 rounded-lg text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 cursor-pointer">+ New model</button>
+          <button type="button" id="modelPickerEditBtn" onclick="editModelFromPicker()" title="Article prefixes, sizes, columns and templates"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer">✎ Edit models</button>
+        </div>
         <button type="button" onclick="closeModelPicker()" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-white border border-slate-300 hover:bg-slate-100 cursor-pointer">Cancel</button>
       </div>
     </div>
@@ -1667,7 +1657,6 @@
       if (!quiet) showToast(`Model: ${profile.name}`, 'info');
     }
 
-    document.getElementById('activeModelSelect').addEventListener('change', (e) => setActiveModel(e.target.value));
 
     // ---- "Which model?" dialog: shown before an upload / blank article when no model is picked ----
     let modelPickerThen = null;
@@ -1721,6 +1710,11 @@
       closeModelPicker();
       setActiveModel(id);
       if (then) then();
+    }
+
+    function editModelFromPicker() {
+      closeModelPicker();
+      openModelProfileModal();
     }
 
     function newModelFromPicker() {
@@ -2218,7 +2212,7 @@
         } else {
           const note = document.createElement('div');
           note.className = 'px-3 py-2 text-[11px] text-slate-500 max-w-[220px]';
-          note.textContent = `No sizes saved for ${profile?.name || 'this model'} yet. Type a size, or add sizes with Edit Model.`;
+          note.textContent = `No sizes saved for ${profile?.name || 'this model'} yet. Type a size, or add sizes in Model ▾ → Edit models.`;
           children.push(note);
         }
         const foot = document.createElement('div');
@@ -3255,7 +3249,7 @@
         setUploadCompact(true);
       } else {
         setExtractionProgress(100, `Finished reading PDF(s) — 0 article blocks extracted.`, 'stopped');
-        setUploadBanner(`PDF read complete, but 0 article blocks were extracted. Check the model (Edit Model) or click "Add Blank Article".`, 'warning', true);
+        setUploadBanner(`PDF read complete, but 0 article blocks were extracted. Check the model (Model ▾ → Edit models) or click "Add Blank Article".`, 'warning', true);
       }
     }
 
