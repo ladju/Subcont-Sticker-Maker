@@ -2549,17 +2549,50 @@
       return appState.modelProfiles.find(m => m.id !== picked.id && matches(m)) || null;
     }
 
-    // Model named in the file name, e.g. KIDS_990V7_S128_LCFM_2026-12-17.pdf -> 990V7.
-    // Only whole words of the file name count (a gender letter in front is allowed: U990V7),
-    // never numbers found inside the PDF. Two or more different matches -> null (ask the user).
+    // Model named in the file name, e.g. KIDS_990V7_S128_LCFM_2026-12-17.pdf -> "KIDS 990V7" (or "990V7").
+    // Every word of the model name must be a word of the file name (a gender letter in front is OK:
+    // U990V7), or the name written together across words (990_V7 = 990V7). Never text inside the PDF.
+    // Several matches: the one with the most words wins (KIDS 990V7 beats 990V7); a real tie -> null (ask).
     function normModelName(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+    function modelNameMatchScore(name, words) {
+      const parts = String(name || '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+      if (!parts.length || normModelName(name).length < 3) return 0;
+      const oneWord = (w, part) => w === part || (w.length === part.length + 1 && /^[GUPIMW]/.test(w) && w.slice(1) === part);
+      const hasWord = (part) => words.some((w, a) => {
+        if (oneWord(w, part)) return true;
+        let acc = w; // a name word split in the file name: 990_V7 = 990V7
+        for (let b = a + 1; b < words.length && acc.length < part.length + 1; b++) {
+          acc += words[b];
+          if (oneWord(acc, part)) return true;
+        }
+        return false;
+      });
+      if (parts.every(hasWord)) return parts.length;
+      const joined = normModelName(name);
+      for (let a = 0; a < words.length; a++) {
+        let acc = '';
+        for (let b = a; b < words.length && acc.length < joined.length; b++) {
+          acc += words[b];
+          if (acc === joined) return parts.length;
+        }
+      }
+      return 0;
+    }
     function detectModelFromFileName(fileName) {
       const words = String(fileName || '').replace(/\.pdf$/i, '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
-      const found = appState.modelProfiles.filter(m => {
-        const name = normModelName(m.name);
-        return name.length >= 3 && words.some(w => w === name || (w.length === name.length + 1 && /^[GUPIMW]/.test(w) && w.slice(1) === name));
-      });
-      return found.length === 1 ? found[0] : null;
+      const scored = appState.modelProfiles.map(m => ({ m, score: modelNameMatchScore(m.name, words) })).filter(x => x.score > 0);
+      if (!scored.length) return null;
+      const best = Math.max(...scored.map(x => x.score));
+      const top = scored.filter(x => x.score === best);
+      const names = new Set(top.map(x => normModelName(x.m.name)));
+      if (names.size > 1) return null; // two different models fit equally well: ask
+      return top.find(x => x.m.id === appState.activeModelId)?.m || top[0].m; // same name saved twice: either is fine
+    }
+
+    // Models the file name partly points to (for the "Which model?" dialog)
+    function fileNameModelCandidates(fileName) {
+      const words = String(fileName || '').replace(/\.pdf$/i, '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+      return appState.modelProfiles.filter(m => modelNameMatchScore(m.name, words) > 0);
     }
 
     function detectArticleCode(fileName, fullText) {
@@ -3090,7 +3123,11 @@
       if (undetected.length && !hasPickedModel()) {
         const n = undetected.length;
         const names = n === 1 ? `"${undetected[0].name}"` : `${n} of the techpacks`;
-        openModelPicker(() => handlePdfFiles(files), `Which model is ${names}? The file name doesn't say. (Tip: a file name like KIDS_990V7_S128.pdf picks the model by itself.)`);
+        const cands = n === 1 ? fileNameModelCandidates(undetected[0].name) : [];
+        const why = cands.length > 1
+          ? `The file name fits ${[...new Set(cands.map(m => m.name))].join(' and ')}.`
+          : `No model name was found in the file name.`;
+        openModelPicker(() => handlePdfFiles(files), `Which model is ${names}? ${why} (Tip: put the model's name in the file name, e.g. KIDS_990V7_S128.pdf, and it is picked by itself.)`);
         return;
       }
 
