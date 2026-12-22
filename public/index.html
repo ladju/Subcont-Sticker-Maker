@@ -4412,18 +4412,54 @@
     // =========================================================================
     // Excel only displays PNG/JPEG reliably: re-encode WEBP and GIF (first frame) as PNG.
     async function artworkForExcel(dataUrl) {
-      const direct = /^data:image\/(png|jpe?g);base64,/i.exec(dataUrl);
-      if (direct) {
-        return { base64: dataUrl, extension: direct[1].toLowerCase() === 'png' ? 'png' : 'jpeg' };
-      }
       const img = new Image();
       img.src = dataUrl;
       await img.decode();
+      const size = { width: img.naturalWidth || 1, height: img.naturalHeight || 1 };
+      const direct = /^data:image\/(png|jpe?g);base64,/i.exec(dataUrl);
+      if (direct) {
+        return { base64: dataUrl, extension: direct[1].toLowerCase() === 'png' ? 'png' : 'jpeg', ...size };
+      }
       const canvas = document.createElement('canvas');
       canvas.width = img.naturalWidth;
       canvas.height = img.naturalHeight;
       canvas.getContext('2d').drawImage(img, 0, 0);
-      return { base64: canvas.toDataURL('image/png'), extension: 'png' };
+      return { base64: canvas.toDataURL('image/png'), extension: 'png', ...size };
+    }
+
+    // How many lines Excel shows for a wrapped cell (~20 bold characters per line in a value column; wraps at spaces)
+    function wrappedLineCount(text, perLine) {
+      return String(text || '').split('\n').reduce((sum, para) => {
+        let lines = 1, len = 0;
+        for (const word of para.split(/\s+/).filter(Boolean)) {
+          const add = len ? word.length + 1 : word.length;
+          if (len && len + add > perLine) { lines++; len = word.length; }
+          else len += add;
+          while (len > perLine) { lines++; len -= perLine; } // one very long word
+        }
+        return sum + lines;
+      }, 0);
+    }
+
+    // Place a picture as large as fits inside a box of whole cells (kept in proportion, centred).
+    // Positions are given in EMU because ExcelJS turns fractional column offsets into the wrong size.
+    const EMU_PER_PX = 9525;
+    const excelColPx = (w) => Math.round(w * 7 + 5);   // Calibri 11: width in characters -> pixels
+    const excelRowPx = (pt) => Math.round(pt * 4 / 3); // points -> pixels
+    function fitImageInCells(ws, imgId, { firstCol, lastCol, row, imgW, imgH, pad = 3 }) {
+      const colPx = [];
+      for (let c = firstCol; c <= lastCol; c++) colPx.push(excelColPx(ws.getColumn(c).width || 8.43));
+      const boxW = colPx.reduce((a, b) => a + b, 0);
+      const boxH = excelRowPx(ws.getRow(row).height || 15);
+      const scale = Math.min((boxW - pad * 2) / imgW, (boxH - pad * 2) / imgH);
+      const w = imgW * scale, h = imgH * scale;
+      const x0 = (boxW - w) / 2, y0 = (boxH - h) / 2;
+      const at = (x, y) => {
+        let c = 0;
+        while (c < colPx.length - 1 && x >= colPx[c]) { x -= colPx[c]; c++; }
+        return { nativeCol: firstCol - 1 + c, nativeColOff: Math.round(x * EMU_PER_PX), nativeRow: row - 1, nativeRowOff: Math.round(y * EMU_PER_PX) };
+      };
+      ws.addImage(imgId, { tl: at(x0, y0), br: at(x0 + w, y0 + h), editAs: 'oneCell' });
     }
 
     document.getElementById('exportExcelBtn').addEventListener('click', async () => {
@@ -4498,8 +4534,7 @@
           fields.forEach((f, fOffset) => {
             const rNum = blockStartRow + 1 + fOffset;
             // Taller row when a cell has several lines (e.g. 2-3 process colours)
-            const lineCount = Math.max(1, ...cards.map(card => String(card[f.key] || '').split('\n')
-              .reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 24)), 0)));
+            const lineCount = Math.max(1, ...cards.map(card => wrappedLineCount(card[f.key], 20)));
             ws.getRow(rNum).height = Math.max(f.height, lineCount * 12 + 4);
             cards.forEach((card, cIdx) => {
               const lblCell = ws.getCell(rNum, cIdx * 2 + 1);
@@ -4528,13 +4563,9 @@
             ws.getCell(artRowNum, c2).border = thinBorder;
 
             if (isSafeArtworkDataUrl(card.artwork)) {
-              const { base64, extension } = await artworkForExcel(card.artwork);
+              const { base64, extension, width, height } = await artworkForExcel(card.artwork);
               const imgId = workbook.addImage({ base64, extension });
-              ws.addImage(imgId, {
-                tl: { col: c1 - 1 + 0.15, row: artRowNum - 1 + 0.08 },
-                br: { col: c2 - 0.15, row: artRowNum - 0.08 },
-                editAs: 'oneCell'
-              });
+              fitImageInCells(ws, imgId, { firstCol: c1, lastCol: c2, row: artRowNum, imgW: width, imgH: height });
             }
           }
 
