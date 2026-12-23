@@ -29,9 +29,14 @@ controlled by `firestore.rules`.
 | `coloro_colors` | `<code>-<season>`, e.g. `127-42-32-S122` | `code` (e.g. `127-42-32`, some end in ` EVG`), `drawerLocation` (e.g. `AURA`), `season` (e.g. `S122`), `nfcUid`, `lastUpdated`, `updatedAt` (timestamp) | Anyone | Admins |
 | `staff` | lower-case name, e.g. `aristo` | `name`, `department`, `nfcUid`, `updatedAt` | Admins | Admins |
 | `borrow_log` | `<yyyymmddThhmmss>-<action>-<code>-<person>` | `timestamp` (timestamp or null), `timestampText` (as typed in the sheet), `action` (`BORROW` or `RETURN`), `code`, `person`, `drawerLocation`, `createdAt` | Admins | Admins, add-only (entries can't be edited or deleted) |
-| `shared_config` | `teams`, `processes` (also `suppliers`, `model_profiles`) | `list` (names, 1–200), `updatedAt` | Anyone | Anyone (whole list replaced on each change) |
+| `shared_config` | `teams`, `processes`, `suppliers` | `list` (names, 1–200), `updatedAt` | Anyone | Anyone (whole list replaced on each change) |
+| `shared_config` | `model_profiles` | `profiles` (1–100 models: name, article prefixes, sizes, columns, and `examples` = saved blocks with component, process and supplier only), `updatedAt` | Anyone | Anyone (whole list replaced on each change) |
 | `shared_config` | `team_colors` | `colors` (map TEAM NAME → `#rrggbb`, up to 200), `updatedAt` | Anyone | Anyone (whole map replaced on each change) |
 | `admins` | the admin's Firebase Auth UID | none | the user themself | nobody from an app (add by hand in the Firebase console) |
+
+**Never put techpack details in `shared_config`** (article codes, materials,
+colours, quantities, pictures): anyone with the link can read it. The sheet
+itself stays in the user's browser.
 
 The same colour can appear in more than one season, so there is one
 `coloro_colors` document per colour per season.
@@ -40,7 +45,7 @@ The same colour can appear in more than one season, so there is one
 
 - **Subcont Sticker Maker** (`public/index.html`): suggestions and auto-correct
   in the PROCESS COLOR cell, and inside brackets in the MATERIAL cell, written
-  as `NAME/CODE` (e.g. `AURA/127-42-32`, or `RP: P262WKA (AURA/127-42-32)`).
+  as `NAME/CODE` (e.g. `AURA/127-42-32`, or `MATERIAL NAME (AURA/127-42-32)`).
   It caches the colours in the browser (re-read at most every 6 hours) and
   bakes them into the Offline Bundle. Until `coloro_colors` has data, it reads
   the Google Sheet instead.

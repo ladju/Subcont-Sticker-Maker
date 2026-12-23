@@ -739,7 +739,7 @@
         <!-- Profile Selector & Actions Bar -->
         <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
           <div class="flex flex-wrap items-center gap-2">
-            <label class="text-xs font-bold text-slate-700">Editing Profile:</label>
+            <label class="text-xs font-bold text-slate-700">Editing model:</label>
             <select id="modalProfileSelect" onchange="selectEditingModelProfile(this.value)"
               class="px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white outline-none uppercase">
             </select>
@@ -828,10 +828,10 @@
           <div>
             <div class="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
               <i data-lucide="bookmark-check" class="w-4 h-4 text-indigo-600"></i>
-              <span>Saved Template Examples in This Profile: <strong id="profileExampleCount">0</strong> template(s)</span>
+              <span>Saved templates for this model: <strong id="profileExampleCount">0</strong></span>
             </div>
             <p class="text-[11px] text-indigo-700 mt-0.5">
-              Tip: Edit any extracted block on the main screen and click <strong>"Save to Model"</strong> on that block to save its material/color/supplier layout as a reusable fallback template.
+              <strong>"Save to Model"</strong> on a block keeps its process and supplier for each component. The next techpack of this model uses the newest one. Materials, colours and QTY are never saved.
             </p>
           </div>
           <button type="button" onclick="clearProfileExamples()"
@@ -844,7 +844,7 @@
       <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
         <button type="button" onclick="resetDefaultModelProfiles()"
           class="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer">
-          Reset Default Profiles
+          Reset to default models…
         </button>
         <div class="flex items-center gap-2">
           <button type="button" onclick="closeModelProfileModal()"
@@ -861,7 +861,7 @@
   </div>
 
   <!-- Toast Notification Container -->
-  <div id="toastContainer" class="fixed bottom-5 left-5 z-[70] flex flex-col gap-2 pointer-events-none no-print"></div>
+  <div id="toastContainer" class="fixed bottom-5 left-5 right-5 z-[70] flex flex-col items-start gap-2 pointer-events-none no-print"></div>
 
   <!-- Custom Supplier Popover Menu (Works reliably in all browsers & modals) -->
   <div id="cellPickerMenu" class="hidden fixed z-[60] bg-white rounded-xl shadow-2xl border border-slate-200 py-1 text-xs no-print"></div>
@@ -1002,6 +1002,37 @@
       return out;
     }
 
+    // ---- Saved blocks ("Save to Model") ----------------------------------------------
+    // They keep COMPONENT, PROCESS and SUPPLIER only. Material, colour and QTY belong to one article
+    // (never reuse them for the next one), and anyone with the link can read this shared list.
+    const componentName = c => String(c?.component || '').trim().toUpperCase();
+    const holdsArticleData = c => !!(c && (c.material || c.color || c.qty)); // saved by an older version
+
+    function cleanSavedBlocks(rawBlocks, slots) {
+      const columnsOf = list => list.map(componentName).sort().join('|');
+      const modelColumns = columnsOf(Array.isArray(slots) ? slots : []);
+      const text = v => (typeof v === 'string' ? v : '').slice(0, 300);
+      const blocks = [];
+      for (const b of (Array.isArray(rawBlocks) ? rawBlocks : []).slice(-20)) {
+        if (!b || !Array.isArray(b.cards)) continue;
+        const cards = b.cards.slice(0, 30).filter(c => c && typeof c === 'object' && !Array.isArray(c));
+        // Older versions could save a block into another model by mistake: drop it when the columns differ
+        if (cards.some(holdsArticleData) && columnsOf(cards) !== modelColumns) continue;
+        blocks.push({
+          savedAt: text(b.savedAt).slice(0, 40),
+          cards: cards.map(c => ({ component: text(c.component), process: text(c.process), supplier: text(c.supplier) }))
+        });
+      }
+      return blocks;
+    }
+
+    // The card for the same component as list[idx]: by name, never by position (a 2nd "N LOGO" takes the 2nd one)
+    function matchByComponent(cards, list, idx) {
+      const name = componentName(list[idx]);
+      const nth = list.slice(0, idx).filter(c => componentName(c) === name).length;
+      return (cards || []).filter(c => componentName(c) === name)[nth] || null;
+    }
+
     function sanitizeModelProfiles(rawProfiles) {
       if (!Array.isArray(rawProfiles) || rawProfiles.length === 0) return null;
       const cleanProfiles = [];
@@ -1039,29 +1070,6 @@
         }
         if (slots.length === 0) continue;
 
-        const rawExamples = Array.isArray(p.examples) ? p.examples : [];
-        const examples = [];
-        for (const ex of rawExamples.slice(0, 20)) {
-          if (!ex || typeof ex !== 'object' || Array.isArray(ex)) continue;
-          const exCards = Array.isArray(ex.cards) ? ex.cards.slice(0, 30) : [];
-          const cleanCards = [];
-          for (const c of exCards) {
-            if (!c || typeof c !== 'object' || Array.isArray(c)) continue;
-            cleanCards.push({
-              component: (typeof c.component === 'string' ? c.component : '').slice(0, 300),
-              material: (typeof c.material === 'string' ? c.material : '').slice(0, 300),
-              color: (typeof c.color === 'string' ? c.color : '').slice(0, 300),
-              process: (typeof c.process === 'string' ? c.process : '').slice(0, 300),
-              qty: (typeof c.qty === 'string' || typeof c.qty === 'number' ? String(c.qty) : '').slice(0, 300),
-              supplier: (typeof c.supplier === 'string' ? c.supplier : '').slice(0, 300)
-            });
-          }
-          examples.push({
-            savedAt: (typeof ex.savedAt === 'string' ? ex.savedAt : '').slice(0, 40),
-            cards: cleanCards
-          });
-        }
-
         cleanProfiles.push({
           id,
           name,
@@ -1070,7 +1078,7 @@
           sizes,
           isBuiltIn: Boolean(p.isBuiltIn),
           slots,
-          examples
+          examples: cleanSavedBlocks(p.examples, slots)
         });
       }
       return cleanProfiles.length > 0 ? cleanProfiles : null;
@@ -1346,6 +1354,27 @@
       });
     }
 
+    // Older versions put materials, colours and QTY in the shared list ("Save to Model"): take them out, once.
+    // A transaction, so a change a colleague makes at the same moment is kept.
+    function removeArticleDataFromCloud() {
+      const ref = firestoreDb.collection('shared_config').doc('model_profiles');
+      return firestoreDb.runTransaction(async (tx) => {
+        const doc = await tx.get(ref);
+        const profiles = doc.exists ? doc.data().profiles : null;
+        if (!cloudHoldsArticleData(profiles)) return; // someone else already did it
+        lastLocalProfilesWriteTs = Date.now();
+        tx.set(ref, {
+          profiles: profiles.map(p => (p && typeof p === 'object' ? { ...p, examples: cleanSavedBlocks(p.examples, p.slots) } : p)),
+          updatedAt: lastLocalProfilesWriteTs
+        });
+      }).catch((err) => console.warn('Could not clean the shared models:', err));
+    }
+
+    function cloudHoldsArticleData(profiles) {
+      return Array.isArray(profiles) && profiles.some(p => (Array.isArray(p?.examples) ? p.examples : [])
+        .some(b => (Array.isArray(b?.cards) ? b.cards : []).some(holdsArticleData)));
+    }
+
     function syncSuppliersToCloud(list) {
       if (window.__OFFLINE_BUNDLE_MODE__ || !firestoreDb || isApplyingRemoteSync) return;
       const now = Date.now();
@@ -1388,6 +1417,7 @@
           const data = doc.data();
           const sanitized = sanitizeModelProfiles(data?.profiles);
           if (!sanitized) return;
+          if (cloudHoldsArticleData(data.profiles)) removeArticleDataFromCloud();
 
           const isOwnWrite = data.updatedAt && data.updatedAt === lastLocalProfilesWriteTs;
           isApplyingRemoteSync = true;
@@ -1500,7 +1530,7 @@
         .replace(/'/g, '&#39;');
     }
 
-    // action: { label, onClick } adds a button (e.g. Undo) and keeps the toast up longer
+    // action: { label, onClick, ms } adds a button (e.g. Undo) and keeps the toast up longer
     function showToast(message, type = 'info', action = null) {
       const container = document.getElementById('toastContainer');
       if (!container) return;
@@ -1511,8 +1541,9 @@
         error: 'bg-red-700 text-white border-red-500'
       };
       const el = document.createElement('div');
-      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-xl text-xs font-semibold flex items-center gap-2 max-w-sm transition-all duration-200 ${styles[type] || styles.info}`;
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-xl text-xs font-semibold flex flex-wrap items-center gap-2 max-w-sm transition-all duration-200 ${styles[type] || styles.info}`;
       const text = document.createElement('span');
+      text.className = 'flex-auto min-w-0 break-words';
       text.textContent = message;
       el.appendChild(text);
       const dismiss = () => {
@@ -1521,16 +1552,25 @@
         setTimeout(() => el.remove(), 220);
       };
       if (action) {
+        const buttons = document.createElement('span'); // next to the text, or below it when the label is long
+        buttons.className = 'ml-auto flex items-center gap-1 shrink-0';
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'ml-2 px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/30 font-bold underline-offset-2 cursor-pointer shrink-0';
+        btn.className = 'px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/30 font-bold underline-offset-2 cursor-pointer shrink-0';
         btn.textContent = action.label;
         btn.addEventListener('click', () => { action.onClick(); dismiss(); });
-        el.appendChild(btn);
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'px-1 text-white/70 hover:text-white cursor-pointer shrink-0';
+        close.textContent = '✕';
+        close.setAttribute('aria-label', 'Close message');
+        close.addEventListener('click', dismiss);
+        buttons.append(btn, close);
+        el.appendChild(buttons);
       }
       container.appendChild(el);
       while (container.children.length > 3) container.firstElementChild.remove(); // keep the stack small
-      setTimeout(dismiss, action ? 8000 : 3600);
+      setTimeout(dismiss, action ? (action.ms || 8000) : 3600);
     }
 
     function refreshIcons() {
@@ -1606,9 +1646,8 @@
     }
 
     // New blocks: empty STAGE/SEASON takes the sheet's; an empty sheet box takes the first one found
-    function syncNewBlocksWithSheetStage(fromIdx) {
+    function syncNewBlocksWithSheetStage(fresh) {
       const sheet = getSheetStage();
-      const fresh = appState.articles.slice(fromIdx);
       if (sheet) {
         fresh.forEach(a => a.cards.forEach(c => { if (!String(c.stageSeason || '').trim()) c.stageSeason = sheet; }));
       } else {
@@ -1858,6 +1897,32 @@
       showToast('Created a new model — customize and click Save & Use This Model.', 'info');
     }
 
+    // The model list is shared: Reset, Delete and Import change it for the whole team, so they ask first and offer Undo
+    const MODEL_UNDO_MS = 20000;
+    const modelCount = n => `${n} model${n === 1 ? '' : 's'}`;
+
+    function showModelListAgain(editingId) {
+      editingModelProfileId = appState.modelProfiles.some(m => m.id === editingId) ? editingId : appState.modelProfiles[0].id;
+      saveModelProfilesToStorage(appState.modelProfiles);
+      populateModelProfileModal();
+      syncModelProfileSelectors();
+    }
+
+    // Remember the models (and the suppliers, if they are about to change too); call the result to put them back
+    function rememberModels(withSuppliers = false) {
+      const before = { models: appState.modelProfiles, suppliers: appState.suppliers, picked: appState.activeModelId, editing: editingModelProfileId };
+      return () => {
+        appState.modelProfiles = before.models;
+        appState.activeModelId = before.picked;
+        if (withSuppliers) {
+          appState.suppliers = before.suppliers;
+          saveSuppliersToStorage(appState.suppliers);
+        }
+        showModelListAgain(before.editing);
+        showToast(`Undone: ${modelCount(before.models.length)} back in the list.`, 'success');
+      };
+    }
+
     function deleteEditingModelProfile() {
       if (appState.modelProfiles.length <= 1) {
         showToast('At least one model must remain.', 'warning');
@@ -1866,15 +1931,25 @@
       const idx = appState.modelProfiles.findIndex(m => m.id === editingModelProfileId);
       if (idx === -1) return;
       const removed = appState.modelProfiles[idx];
-      appState.modelProfiles.splice(idx, 1);
-      if (appState.activeModelId === removed.id) {
-        appState.activeModelId = '';
-      }
-      editingModelProfileId = appState.modelProfiles[0].id;
-      saveModelProfilesToStorage(appState.modelProfiles);
-      populateModelProfileModal();
-      syncModelProfileSelectors();
-      showToast(`Deleted model: ${removed.name}`, 'info');
+      if (!confirm(`Delete model ${removed.name}?\n\nIt is deleted for the whole team.`)) return;
+      const wasPicked = appState.activeModelId === removed.id;
+      appState.modelProfiles = appState.modelProfiles.filter(m => m.id !== removed.id);
+      if (wasPicked) appState.activeModelId = '';
+      showModelListAgain('');
+      showToast(`Deleted model ${removed.name}.`, 'info', {
+        label: 'Undo',
+        ms: MODEL_UNDO_MS,
+        onClick: () => { // put only this model back: a colleague may have changed others meanwhile
+          if (!appState.modelProfiles.some(m => m.id === removed.id)) {
+            const list = [...appState.modelProfiles];
+            list.splice(Math.min(idx, list.length), 0, removed);
+            appState.modelProfiles = list;
+          }
+          if (wasPicked && !hasPickedModel()) appState.activeModelId = removed.id;
+          showModelListAgain(removed.id);
+          showToast(`Model ${removed.name} is back.`, 'success');
+        }
+      });
     }
 
     function saveEditingModelProfile() {
@@ -1919,13 +1994,14 @@
     }
 
     function resetDefaultModelProfiles() {
+      const n = appState.modelProfiles.length;
+      const defaults = DEFAULT_MODEL_PROFILES.map(m => m.name).join(', ');
+      if (!confirm(`Remove ${n === 1 ? 'the 1 model' : `all ${n} models`} you have now and go back to the ${DEFAULT_MODEL_PROFILES.length} default ones (${defaults})?\n\nThis changes the models for the whole team.`)) return;
+      const undo = rememberModels();
       appState.modelProfiles = JSON.parse(JSON.stringify(DEFAULT_MODEL_PROFILES));
-      if (!appState.modelProfiles.some(m => m.id === appState.activeModelId)) appState.activeModelId = '';
-      editingModelProfileId = appState.activeModelId || appState.modelProfiles[0].id;
-      saveModelProfilesToStorage(appState.modelProfiles);
-      populateModelProfileModal();
-      syncModelProfileSelectors();
-      showToast('Restored the default models (9060, 204L, 1906R, 2002R).', 'success');
+      if (!hasPickedModel()) appState.activeModelId = '';
+      showModelListAgain(appState.activeModelId);
+      showToast(`Replaced ${modelCount(n)} with the default ones (${defaults}).`, 'info', { label: 'Undo', ms: MODEL_UNDO_MS, onClick: undo });
     }
 
     function exportModelProfilesJson() {
@@ -1956,17 +2032,17 @@
           if (!sanitizedProfiles) {
             throw new Error('Invalid model profile JSON structure');
           }
+          const withSuppliers = !!parsed && Array.isArray(parsed.suppliers);
+          if (!confirm(`Replace the ${modelCount(appState.modelProfiles.length)} you have now with the ${modelCount(sanitizedProfiles.length)} in ${file.name}?\n\nThis changes the models${withSuppliers ? ' and suppliers' : ''} for the whole team.`)) return;
+          const undo = rememberModels(withSuppliers);
           appState.modelProfiles = sanitizedProfiles;
-          if (parsed && Array.isArray(parsed.suppliers)) {
+          if (withSuppliers) {
             appState.suppliers = sanitizeSuppliersList(parsed.suppliers);
             saveSuppliersToStorage(appState.suppliers);
           }
-          if (!appState.modelProfiles.some(m => m.id === appState.activeModelId)) appState.activeModelId = '';
-          editingModelProfileId = appState.activeModelId || appState.modelProfiles[0].id;
-          saveModelProfilesToStorage(appState.modelProfiles);
-          populateModelProfileModal();
-          syncModelProfileSelectors();
-          showToast(`Imported ${sanitizedProfiles.length} model(s)!`, 'success');
+          if (!hasPickedModel()) appState.activeModelId = '';
+          showModelListAgain(appState.activeModelId);
+          showToast(`Imported ${modelCount(sanitizedProfiles.length)}.`, 'success', { label: 'Undo', ms: MODEL_UNDO_MS, onClick: undo });
         } catch (err) {
           showToast('Failed to import JSON: ' + err.message, 'error');
         }
@@ -2688,9 +2764,11 @@
 
     // Default sample size by article prefix:
     //   G 4M · P 13M · I 5W for 574 and 515, otherwise 5M · U/M 8D (or 9.5D) · W 5.5D
+    // A second letter may follow the first one (GC, PC, PV, IC, IV): the first letter decides.
     const MODELS_WITH_5W_INFANT = ['574', '515'];
+    const CODE_PREFIX_RE = /^([A-Z])[A-Z]?(\d{3})/;
     function defaultSizeForCode(code) {
-      const m = String(code || '').toUpperCase().match(/^([A-Z])(\d{3})/);
+      const m = String(code || '').toUpperCase().match(CODE_PREFIX_RE);
       if (!m) return '';
       switch (m[1]) {
         case 'G': return '4M';
@@ -2717,7 +2795,7 @@
       const letters = new Set();
       let infantModel = '';
       for (const pre of profile?.prefixes || []) {
-        const m = String(pre).toUpperCase().match(/^([A-Z])(\d{3})/);
+        const m = String(pre).toUpperCase().match(CODE_PREFIX_RE);
         if (!m) continue;
         letters.add(m[1]);
         if (m[1] === 'I') infantModel = m[2];
@@ -2736,8 +2814,14 @@
       return profile?.sizes?.length ? profile.sizes : defaultSizesForProfile(profile);
     }
 
+    // The model a block was made with; null when that model was deleted since
+    function findArticleModel(art) {
+      const sameName = appState.modelProfiles.filter(m => m.name === art?.modelName);
+      return appState.modelProfiles.find(m => m.id === art?.modelId) || sameName.find(m => m.id === appState.activeModelId) || sameName[0] || null;
+    }
+
     function getArticleProfile(art) {
-      return appState.modelProfiles.find(m => m.name === art?.modelName) || getActiveModelProfile();
+      return findArticleModel(art) || getActiveModelProfile();
     }
 
     function detectProcessFromLine(lineUpper, defaultProcess) {
@@ -3052,9 +3136,7 @@
       // Size from the article prefix (G 4M, P 13M, ...); kids blocks get e.g. "4M/13M"
       const sizeText = defaultSizeForArticle(articleCode) || pickModelSize(profile, fileName, fullText);
       const stageSeason = detectStageSeason(fileName, fullText);
-      const latestExample = (profile.examples && profile.examples.length)
-        ? profile.examples[profile.examples.length - 1]
-        : null;
+      const savedBlock = profile.examples?.length ? profile.examples[profile.examples.length - 1] : null; // process and supplier only
 
       const cards = (profile.slots || []).map((slot, slotIdx) => {
         const keywords = Array.isArray(slot.keywords) ? slot.keywords : [];
@@ -3073,23 +3155,22 @@
         }
 
         const parsed = matchedLine ? parseBomRowDetails(matchedLine, matchedKw) : { material: '', color: '' };
-        const fallbackCard = latestExample?.cards?.[slotIdx];
+        const savedCard = matchByComponent(savedBlock?.cards, profile.slots, slotIdx);
 
-        const process = matchedLine
-          ? detectProcessFromLine(matchedLine.toUpperCase(), slot.defaultProcess)
-          : (fallbackCard?.process || slot.defaultProcess || 'EMBROIDERY');
+        const usualProcess = savedCard?.process || slot.defaultProcess || 'EMBROIDERY';
+        const process = matchedLine ? detectProcessFromLine(matchedLine.toUpperCase(), usualProcess) : usualProcess;
 
-        const supplier = fallbackCard?.supplier || slot.defaultSupplier || (process.includes('SCREEN') ? 'INHOUSE' : 'CBMJ');
+        const supplier = savedCard?.supplier || slot.defaultSupplier || (process.includes('SCREEN') ? 'INHOUSE' : 'CBMJ');
 
         return {
           article: articleCode,
           size: sizeText,
           stageSeason: stageSeason,
           component: slot.component || `COMPONENT ${slotIdx + 1}`,
-          material: (gridBox ? gridBoxMaterial(gridBox) : '') || parsed.material || fallbackCard?.material || '',
-          color: parsed.color || fallbackCard?.color || '',
+          material: (gridBox ? gridBoxMaterial(gridBox) : '') || parsed.material || '',
+          color: parsed.color || '',
           process,
-          qty: fallbackCard?.qty || '',
+          qty: '', // filled by hand after printing
           supplier,
           artwork: null
         };
@@ -3100,11 +3181,14 @@
         sourceFile: fileName,
         variant: target?.label || '',
         modelName: profile.name,
+        modelId: profile.id,
+        readCode: articleCode, // as read, so the same techpack is recognised after the cell is edited
         cards
       };
     }
 
-    async function handlePdfFiles(fileList) {
+    // readAgain: read a techpack that is already on the sheet once more, in place of its earlier reading
+    async function handlePdfFiles(fileList, { readAgain = false } = {}) {
       const files = Array.from(fileList || []).filter(f =>
         (f.type && f.type.toLowerCase().includes('pdf')) || /\.pdf$/i.test(f.name || '')
       );
@@ -3112,8 +3196,9 @@
         showToast('Please select or drop valid .pdf techpack files.', 'warning');
         return;
       }
-      // The model comes from the file name when it names one; otherwise from the user's pick (asked once)
-      const undetected = files.filter(f => !detectModelFromFileName(f.name));
+      // The model comes from the file name when it names one; otherwise from the user's pick (asked once).
+      // A techpack that is already on the sheet has its model, so there is nothing to ask.
+      const undetected = files.filter(f => !detectModelFromFileName(f.name) && !appState.articles.some(a => a.sourceFile === f.name));
       if (undetected.length && !hasPickedModel()) {
         const n = undetected.length;
         const names = n === 1 ? `"${undetected[0].name}"` : `${n} of the techpacks`;
@@ -3121,7 +3206,7 @@
         const why = cands.length > 1
           ? `The file name fits ${[...new Set(cands.map(m => m.name))].join(' and ')}.`
           : `No model name was found in the file name.`;
-        openModelPicker(() => handlePdfFiles(files), `Which model is ${names}? ${why} (Tip: put the model's name in the file name, e.g. KIDS_990V7_S128.pdf, and it is picked by itself.)`);
+        openModelPicker(() => handlePdfFiles(files, { readAgain }), `Which model is ${names}? ${why} (Tip: put the model's name in the file name, e.g. KIDS_990V7_S128.pdf, and it is picked by itself.)`);
         return;
       }
 
@@ -3131,10 +3216,12 @@
       }
 
       appState.lastRawFiles = files;
-      const firstNewBlock = appState.articles.length;
       setUploadCompact(false); // show progress while reading
-      let extractedCount = 0;
-      let blockCount = 0;
+      let readCount = 0;
+      const addedBlocks = [];
+      const replacedBlocks = [];  // read again: [new block, the earlier one]
+      const alreadyOnSheet = [];  // { file, block }: only the pages were loaded, for cropping
+      const needModel = [];
       const noTextFiles = [];
 
       for (let fIdx = 0; fIdx < files.length; fIdx++) {
@@ -3156,6 +3243,9 @@
           });
           const pdf = await loadingTask.promise;
 
+          // Recognises the same techpack, also when it was renamed or downloaded a second time
+          const sourceKey = `${pdf.fingerprints?.[0] || ''}:${file.size}`;
+          const pages = [];
           const allLines = [];
           const gridBoxes = [];
           const articleNumbers = [];
@@ -3187,22 +3277,41 @@
               canvas.width = viewport.width;
               canvas.height = viewport.height;
               await page.render({ canvasContext: ctx, viewport }).promise;
-              appState.renderedPages.push({
+              pages.push({
                 id: `pg_${Date.now()}_${fIdx}_${pageNum}`,
                 fileName: file.name,
+                sourceKey,
                 pageNum,
                 dataUrl: canvas.toDataURL('image/png')
               });
             }
           }
 
-          // File name names a model -> use it (and show it as the picked model). Otherwise the picked model.
+          // Pages for the cropper: a techpack that is loaded already gets its pages replaced, not doubled
+          const oldNames = appState.renderedPages.filter(pg => pg.sourceKey === sourceKey).map(pg => pg.fileName);
+          appState.renderedPages = [...appState.renderedPages.filter(pg => pg.sourceKey !== sourceKey), ...pages];
+          appState.uploadedFiles = [...appState.uploadedFiles.filter(name => name !== file.name && !oldNames.includes(name)), file.name];
+
+          // Its article is on the sheet already (e.g. uploaded again after a refresh, to crop): don't add it a second time
+          const onSheet = appState.articles.filter(a => (a.sourceKey ? a.sourceKey === sourceKey : a.sourceFile === file.name));
+          if (onSheet.length && !readAgain) {
+            onSheet.forEach(a => { a.sourceKey = sourceKey; });
+            alreadyOnSheet.push({ file, block: onSheet[0] });
+            continue;
+          }
+
+          // File name names a model -> use it (and show it as the picked model). Otherwise the picked model,
+          // or the one this techpack was read with before.
           const fromName = detectModelFromFileName(file.name);
+          const matchedProfile = fromName || (hasPickedModel() ? getActiveModelProfile() : findArticleModel(onSheet[0]));
+          if (!matchedProfile) { // e.g. a different PDF that has the name of one on the sheet
+            needModel.push(file);
+            continue;
+          }
           if (fromName && fromName.id !== appState.activeModelId) {
             setActiveModel(fromName.id, { quiet: true });
             showToast(`Model ${fromName.name} (from the file name)`, 'info');
           }
-          const matchedProfile = fromName || getActiveModelProfile();
           const otherModel = fromName ? null : suggestOtherModel(matchedProfile, articleNumbers.map(a => a.code));
           if (otherModel) {
             showToast(`${file.name}: the article codes look like ${otherModel.name}, but ${matchedProfile.name} is picked. Kept ${matchedProfile.name}; change the model and upload again if it is wrong.`, 'warning');
@@ -3211,45 +3320,106 @@
           // Kids techpacks list several article numbers: grade lace / pre lace / pre H&L share one block
           // (one combined article); infant articles (I prefix, often on page 2) get their own block.
           const hasText = allLines.join('').replace(/\s+/g, '').length >= 15;
+          if (!hasText && onSheet.length) { // a scan: nothing to read again, keep what was typed by hand
+            alreadyOnSheet.push({ file, block: onSheet[0], scan: true });
+            continue;
+          }
           if (!hasText) noTextFiles.push(file.name);
           const isInfant = a => kidsArticleRank(a) === 3;
           const groups = [articleNumbers.filter(a => !isInfant(a)), articleNumbers.filter(isInfant)].filter(g => g.length);
-          for (const group of (groups.length ? groups : [[]])) {
+          const blocks = (groups.length ? groups : [[]]).map((group) => {
             const target = group.length > 1 ? combineArticleNumbers(group) : (group[0] || null);
-            appState.articles.push(buildArticleFromOfflineParse(file.name, allLines, matchedProfile, gridBoxes, target));
-            blockCount++;
+            return { ...buildArticleFromOfflineParse(file.name, allLines, matchedProfile, gridBoxes, target), sourceKey };
+          });
+          for (const block of blocks) {
+            // Read again: the new reading takes the place of the earlier one and keeps its pictures
+            const old = onSheet.find(a => (a.readCode ?? a.cards[0]?.article) === block.readCode && !replacedBlocks.some(([, o]) => o === a))
+              || (onSheet.length === 1 && blocks.length === 1 ? onSheet[0] : null);
+            if (old) {
+              block.id = old.id;
+              block.cards.forEach((c, i) => { c.artwork = matchByComponent(old.cards, block.cards, i)?.artwork || null; });
+              appState.articles[appState.articles.indexOf(old)] = block;
+              replacedBlocks.push([block, old]);
+            } else {
+              appState.articles.push(block);
+              addedBlocks.push(block);
+            }
           }
-          if (!appState.uploadedFiles.includes(file.name)) {
-            appState.uploadedFiles.push(file.name);
-          }
-          extractedCount++;
+          readCount++;
         } catch (err) {
           console.error('PDF parse error:', err);
           showToast(`Error reading ${file.name}: ${err.message}`, 'error');
         }
       }
 
-      syncNewBlocksWithSheetStage(firstNewBlock);
+      const freshBlocks = [...addedBlocks, ...replacedBlocks.map(([block]) => block)];
+      syncNewBlocksWithSheetStage(freshBlocks);
+      const showBlock = freshBlocks[0] || alreadyOnSheet[0]?.block;
+      if (showBlock) showBlock.collapsed = false;
       renderUploadedFileChips();
       renderSheet();
       renderPdfReferencePages();
-      if (appState.articles.length > firstNewBlock) setTimeout(() => revealArticleBlock(firstNewBlock), 150);
+      if (showBlock) setTimeout(() => revealArticleBlock(appState.articles.findIndex(a => a.id === showBlock.id)), 150);
 
+      const lostPictures = replacedBlocks.reduce((n, [block, old]) => n + old.cards.filter(c => c.artwork).length - block.cards.filter(c => c.artwork).length, 0);
+      const readAgainText = `Read again: ${replacedBlocks.length} article block(s) updated${addedBlocks.length ? `, ${addedBlocks.length} added` : ''}. Text you typed there was replaced. `
+        + (lostPictures ? `${lostPictures} picture(s) had no matching component and were removed.` : 'Pictures are kept.');
       if (noTextFiles.length) {
         const names = noTextFiles.join(', ');
-        const allScans = noTextFiles.length === extractedCount;
-        setExtractionProgress(100, allScans ? 'No readable text found' : `Extracted ${extractedCount} PDF techpack(s) locally`, allScans ? 'stopped' : 'done');
+        const allScans = noTextFiles.length === readCount;
+        setExtractionProgress(100, allScans ? 'No readable text found' : `Extracted ${readCount} PDF techpack(s) locally`, allScans ? 'stopped' : 'done');
         setUploadBanner(`${names}: no readable text (probably a scanned image), so nothing could be filled in automatically. A block was added for it: type the details by hand and crop the artwork from its page below.`, 'warning', true);
         showToast(`No readable text in ${names}`, 'warning');
-      } else if (extractedCount > 0) {
+      } else if (replacedBlocks.length) {
+        setExtractionProgress(100, `Read ${readCount} PDF techpack(s) again`, 'done');
+        setUploadBanner(readAgainText, 'success', true);
         setUploadCompact(true);
-        setExtractionProgress(100, `Extracted ${extractedCount} PDF techpack(s) locally`, 'done');
-        setUploadBanner(`Successfully extracted ${blockCount} article block(s) from ${extractedCount} techpack(s) using 100% offline parser. Click any cell to edit or paste artwork (Ctrl+V).`, 'success', true);
-        showToast(`Extracted ${extractedCount} PDF techpack(s)!`, 'success');
+      } else if (addedBlocks.length) {
+        setExtractionProgress(100, `Extracted ${readCount} PDF techpack(s) locally`, 'done');
+        setUploadBanner(`Successfully extracted ${addedBlocks.length} article block(s) from ${readCount} techpack(s) using 100% offline parser. Click any cell to edit or paste artwork (Ctrl+V).`, 'success', true);
+        showToast(`Extracted ${readCount} PDF techpack(s)!`, 'success');
         setUploadCompact(true);
+      } else if (alreadyOnSheet.length) {
+        setExtractionProgress(100, 'Techpack pages loaded', 'done');
+        setUploadBanner('Already on your sheet, so no article was added. You can crop from the pages now.', 'success', true);
+        setUploadCompact(true);
+      } else if (needModel.length) {
+        setExtractionProgress(100, 'Which model is it?', 'stopped');
+        setUploadBanner('Pick a model, then this techpack is read.', 'warning', true);
       } else {
         setExtractionProgress(100, `Finished reading PDF(s) — 0 article blocks extracted.`, 'stopped');
         setUploadBanner(`PDF read complete, but 0 article blocks were extracted. Check the model (Model ▾ → Edit models) or click "Add Blank Article".`, 'warning', true);
+      }
+
+      if (replacedBlocks.length) {
+        showToast(readAgainText, 'success', {
+          label: 'Undo',
+          ms: 15000,
+          onClick: () => {
+            replacedBlocks.forEach(([block, old]) => {
+              const i = appState.articles.findIndex(a => a.id === block.id);
+              if (i !== -1) appState.articles[i] = old;
+            });
+            renderSheet();
+          }
+        });
+      }
+      const scans = alreadyOnSheet.filter(x => x.scan);
+      if (scans.length) {
+        showToast(`${scans.map(x => x.file.name).join(', ')}: no readable text, so there is nothing to read again. Your article is unchanged.`, 'info');
+      } else if (alreadyOnSheet.length) {
+        const one = alreadyOnSheet.length === 1 ? alreadyOnSheet[0] : null;
+        const model = one && (detectModelFromFileName(one.file.name) || (hasPickedModel() && getActiveModelProfile()));
+        showToast(one
+          ? `${one.file.name} is already on your sheet, so it was not added again. You can crop from its pages now.`
+          : `${alreadyOnSheet.length} techpacks are already on your sheet, so they were not added again. You can crop from their pages now.`, 'info', {
+          label: model && model.name !== one.block.modelName ? `Read again as ${model.name}` : 'Read again',
+          ms: 15000,
+          onClick: () => handlePdfFiles(alreadyOnSheet.map(x => x.file), { readAgain: true })
+        });
+      }
+      if (needModel.length) {
+        openModelPicker(() => handlePdfFiles(needModel, { readAgain }), `Which model is "${needModel[0].name}"? No model name was found in the file name.`);
       }
     }
 
@@ -3266,7 +3436,7 @@
 
     document.getElementById('retryLastPdfBtn').addEventListener('click', () => {
       if (appState.lastRawFiles && appState.lastRawFiles.length) {
-        handlePdfFiles(appState.lastRawFiles);
+        handlePdfFiles(appState.lastRawFiles, { readAgain: true });
       } else {
         showToast('No previous PDF in memory to re-run.', 'warning');
       }
@@ -3610,26 +3780,22 @@
       });
     }
 
+    // Keep this block's process and supplier per component for the next techpacks of ITS OWN model
     function saveBlockAsModelRule(artIdx) {
       const art = appState.articles[artIdx];
-      const profile = getActiveModelProfile();
-      if (!art || !profile) return;
-
-      profile.examples = profile.examples || [];
-      profile.examples.push({
+      if (!art) return;
+      const profile = findArticleModel(art);
+      if (!profile) {
+        showToast(`Model ${art.modelName || '(none)'} is not in the list any more, so nothing was saved.`, 'warning');
+        return;
+      }
+      profile.examples = [...(profile.examples || []), {
         savedAt: new Date().toISOString(),
-        cards: art.cards.map(c => ({
-          component: c.component,
-          material: c.material,
-          color: c.color,
-          process: c.process,
-          qty: c.qty,
-          supplier: c.supplier
-        }))
-      });
+        cards: art.cards.map(c => ({ component: c.component, process: c.process, supplier: c.supplier }))
+      }].slice(-20);
       saveModelProfilesToStorage(appState.modelProfiles);
       syncModelProfileSelectors();
-      showToast(`Saved block as reusable template in "${profile.name}" profile!`, 'success');
+      showToast(`Saved this block's processes and suppliers in model ${profile.name}.`, 'success');
     }
 
     function readValidatedArtworkFile(file, onLoaded) {
@@ -3721,14 +3887,34 @@
     const WORKSPACE_DB = 'nb_subcont_workspace';
     let workspaceRestored = false; // don't overwrite a saved sheet before it has been restored
     let workspaceSaveTimer = null;
+    // Several tabs share the one saved sheet. When a tab saves, the others show that sheet too, so a tab
+    // that was left open can never write its older copy over newer work.
+    const WORKSPACE_TAB = Math.random().toString(36).slice(2); // marks this tab's saves
+    let workspaceSeenAt = 0;                                   // time of the saved sheet shown here
+    let workspaceBlocks = new Map();                           // its article blocks: id -> blockMark()
+    let workspaceBehind = false;                               // another tab saved since, not shown here yet
+    let workspaceLoading = null;
+    let workspaceChannel = null;
+    try { workspaceChannel = new BroadcastChannel(WORKSPACE_DB); } catch (e) { /* tabs then check when they are opened again */ }
 
+    // Short text that changes when a block changes (pictures are long, so only their length and end count)
+    const blockMark = a => JSON.stringify(a, (key, v) => (key === 'artwork' && v ? v.length + v.slice(-60) : v));
+
+    // Kept open, so the save made while the page closes can start at once
+    let workspaceDb = null;
     function openWorkspaceDb() {
-      return new Promise((resolve, reject) => {
+      workspaceDb = workspaceDb || new Promise((resolve, reject) => {
         const req = indexedDB.open(WORKSPACE_DB, 1);
         req.onupgradeneeded = () => req.result.createObjectStore('kv');
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          db.onclose = () => { workspaceDb = null; };
+          db.onversionchange = () => { db.close(); workspaceDb = null; };
+          resolve(db);
+        };
+        req.onerror = () => { workspaceDb = null; reject(req.error); };
       });
+      return workspaceDb;
     }
 
     async function workspaceGet(key) {
@@ -3740,50 +3926,84 @@
       });
     }
 
-    async function workspacePut(key, value) {
+    // Save this tab's sheet. Resolves to false (nothing written) when another tab saved a newer one.
+    // leaving: the page is closing, there is no time to look at the other tab's save first
+    async function workspacePutSheet(data, leaving) {
       const db = await openWorkspaceDb();
       return new Promise((resolve, reject) => {
         const tx = db.transaction('kv', 'readwrite');
-        tx.objectStore('kv').put(value, key);
-        tx.oncomplete = resolve;
-        tx.onerror = () => reject(tx.error);
+        const store = tx.objectStore('kv');
+        let written = false;
+        const put = () => {
+          store.put(data, 'sheet');
+          store.put({ savedAt: data.savedAt, tab: WORKSPACE_TAB }, 'sheetSaved');
+          written = true;
+        };
+        if (leaving) {
+          put();
+          tx.commit?.();
+        } else {
+          store.get('sheetSaved').onsuccess = (e) => {
+            const last = e.target.result; // { savedAt, tab }
+            if (!last || last.tab === WORKSPACE_TAB || last.savedAt <= workspaceSeenAt) put();
+          };
+        }
+        tx.oncomplete = () => resolve(written);
+        tx.onerror = tx.onabort = () => reject(tx.error);
       });
     }
 
-    function saveWorkspaceNow() {
+    function saveWorkspaceNow(leaving = false, retry = true) {
       clearTimeout(workspaceSaveTimer);
       workspaceSaveTimer = null;
       if (!workspaceRestored || !window.indexedDB) return;
-      const data = { savedAt: Date.now(), articles: JSON.parse(JSON.stringify(appState.articles)), sheetStage: getSheetStage(),
+      const data = { savedAt: Math.max(Date.now(), workspaceSeenAt + 1), articles: JSON.parse(JSON.stringify(appState.articles)), sheetStage: getSheetStage(),
         sheetTab: document.getElementById('sheetNameInput').value, fileName: fileNameEditedByUser ? document.getElementById('fileNameInput').value : '' };
-      workspacePut('sheet', data).catch(err => console.warn('Autosave failed:', err));
+      workspacePutSheet(data, leaving).then((written) => {
+        if (!written) return showSheetFromOtherTab();
+        workspaceSeenAt = Math.max(workspaceSeenAt, data.savedAt);
+        workspaceBlocks = new Map(data.articles.map(a => [a.id, blockMark(a)]));
+        workspaceChannel?.postMessage('saved');
+      }).catch((err) => {
+        workspaceDb = null; // the connection may be lost: open a new one
+        if (retry && !leaving) return saveWorkspaceNow(false, false);
+        console.warn('Autosave failed:', err);
+      });
     }
 
     function scheduleWorkspaceSave() {
       if (!workspaceRestored) return;
       clearTimeout(workspaceSaveTimer);
-      workspaceSaveTimer = setTimeout(saveWorkspaceNow, 500);
+      workspaceSaveTimer = setTimeout(() => saveWorkspaceNow(), 500);
+    }
+
+    // Put a saved sheet on screen (the caller renders it)
+    function applySavedSheet(data) {
+      const saved = (Array.isArray(data?.articles) ? data.articles : []).filter(a => a && Array.isArray(a.cards));
+      saved.forEach(a => a.cards.forEach(c => { if (c.artwork && !isSafeArtworkDataUrl(c.artwork)) c.artwork = null; }));
+      appState.articles = saved;
+      workspaceSeenAt = data.savedAt || 0;
+      workspaceBlocks = new Map(saved.map(a => [a.id, blockMark(a)]));
+      const names = [...new Set(saved.map(a => a.modelName).filter(Boolean))];
+      const prev = names.length === 1 && findArticleModel(saved.find(a => a.modelName));
+      if (prev && !hasPickedModel()) setActiveModel(prev.id, { quiet: true }); // the model you picked last time
+      if (typeof data.sheetTab === 'string' && data.sheetTab) document.getElementById('sheetNameInput').value = data.sheetTab;
+      fileNameEditedByUser = typeof data.fileName === 'string' && data.fileName !== '';
+      if (fileNameEditedByUser) document.getElementById('fileNameInput').value = data.fileName;
+      setSheetStageBox(typeof data.sheetStage === 'string' ? data.sheetStage : (saved[0]?.cards?.[0]?.stageSeason || ''));
     }
 
     async function restoreWorkspace() {
       try {
         const data = window.indexedDB ? await workspaceGet('sheet') : null;
-        const saved = Array.isArray(data?.articles) ? data.articles.filter(a => a && Array.isArray(a.cards)) : [];
-        if (saved.length && !appState.articles.length) {
-          saved.forEach(a => a.cards.forEach(c => { if (c.artwork && !isSafeArtworkDataUrl(c.artwork)) c.artwork = null; }));
-          appState.articles = saved;
-          const names = [...new Set(saved.map(a => a.modelName).filter(Boolean))];
-          const prev = names.length === 1 && appState.modelProfiles.find(m => m.name === names[0]);
-          if (prev && !hasPickedModel()) setActiveModel(prev.id, { quiet: true }); // the model you picked last time
-          if (typeof data.sheetTab === 'string' && data.sheetTab) document.getElementById('sheetNameInput').value = data.sheetTab;
-          setSheetStageBox(typeof data.sheetStage === 'string' ? data.sheetStage : (saved[0]?.cards?.[0]?.stageSeason || ''));
-          if (typeof data.fileName === 'string' && data.fileName) {
-            document.getElementById('fileNameInput').value = data.fileName;
-            fileNameEditedByUser = true;
-          }
+        const count = Array.isArray(data?.articles) ? data.articles.filter(a => a && Array.isArray(a.cards)).length : 0;
+        if (count && !appState.articles.length) {
+          applySavedSheet(data);
           renderSheet();
           const when = new Date(data.savedAt).toLocaleString();
-          showToast(`Restored your sheet from ${when} (${saved.length} block(s)).`, 'success');
+          showToast(`Restored your sheet from ${when} (${count} block(s)).`, 'success');
+        } else if (data) {
+          workspaceSeenAt = data.savedAt || 0;
         }
       } catch (err) {
         console.warn('Could not restore the saved sheet:', err);
@@ -3792,10 +4012,52 @@
       }
     }
 
+    // Another tab saved a newer sheet: show it here as well. Resolves to true when the sheet here changed.
+    function showSheetFromOtherTab() {
+      workspaceLoading = workspaceLoading || loadSheetFromOtherTab().finally(() => { workspaceLoading = null; });
+      return workspaceLoading;
+    }
+
+    async function loadSheetFromOtherTab() {
+      if (!workspaceRestored || !window.indexedDB) return false;
+      try {
+        const last = await workspaceGet('sheetSaved');
+        workspaceBehind = false;
+        if (!last || last.tab === WORKSPACE_TAB || last.savedAt <= workspaceSeenAt) return false;
+        const data = await workspaceGet('sheet');
+        if (!data) return false;
+        // Blocks added or edited here and not saved yet (e.g. an upload that just ended in this tab) are kept
+        const mine = appState.articles.filter(a => workspaceBlocks.get(a.id) !== blockMark(a));
+        applySavedSheet(data);
+        for (const block of mine) {
+          const i = appState.articles.findIndex(a => a.id === block.id);
+          if (i === -1) appState.articles.push(block); else appState.articles[i] = block;
+        }
+        renderSheet();
+        if (!mine.length) { // renderSheet() asked for a save, but nothing here is newer
+          clearTimeout(workspaceSaveTimer);
+          workspaceSaveTimer = null;
+        }
+        return true;
+      } catch (err) {
+        console.warn('Could not read the sheet from the other tab:', err);
+        return false;
+      }
+    }
+    if (workspaceChannel) workspaceChannel.onmessage = () => {
+      if (document.hidden) workspaceBehind = true; // it looks when it is opened again
+      else showSheetFromOtherTab();
+    };
+    window.addEventListener('focus', showSheetFromOtherTab);
+    document.addEventListener('visibilitychange', async () => {
+      if (!document.hidden && await showSheetFromOtherTab()) showToast('Sheet updated from your other tab. All tabs show the same sheet.', 'info');
+    });
+
     // Typing in any cell, and leaving the page, save the sheet
     document.addEventListener('input', scheduleWorkspaceSave, true);
     document.addEventListener('change', scheduleWorkspaceSave, true);
-    window.addEventListener('pagehide', () => { if (workspaceSaveTimer) saveWorkspaceNow(); });
+    window.addEventListener('pagehide', () => { if (workspaceSaveTimer && !workspaceBehind) saveWorkspaceNow(true); });
+    window.addEventListener('blur', () => { if (workspaceSaveTimer) saveWorkspaceNow(); }); // e.g. a click in another window of the app
     document.addEventListener('visibilitychange', () => { if (document.hidden && workspaceSaveTimer) saveWorkspaceNow(); });
 
     function renderSheet() {
@@ -3994,7 +4256,7 @@
                 </button>
                 <button type="button" onclick="saveBlockAsModelRule(${artIdx})"
                   class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold cursor-pointer"
-                  title="Save this block's components/materials/suppliers as a template in its model">
+                  title="Use this block's processes and suppliers for the next techpacks of its model (materials, colours and QTY are not saved)">
                   Save to Model
                 </button>
                 <button type="button" onclick="duplicateArticleBlock(${artIdx})"
@@ -4123,7 +4385,7 @@
         showToast('Upload a PDF first to crop directly from techpack pages.', 'warning');
         return;
       }
-      appState.activeCropTarget = { artIdx, cardIdx };
+      appState.activeCropTarget = { artId: appState.articles[artIdx]?.id, cardIdx };
       appState.cropRect = null;
 
       const card = appState.articles[artIdx]?.cards?.[cardIdx];
@@ -4135,8 +4397,8 @@
         `<option value="${idx}">${escapeHtml(pg.fileName)} — Page ${pg.pageNum}</option>`
       ).join('');
 
-      const srcFile = appState.articles[artIdx]?.sourceFile;
-      const startIdx = Math.max(0, appState.renderedPages.findIndex(pg => pg.fileName === srcFile));
+      const art = appState.articles[artIdx];
+      const startIdx = Math.max(0, appState.renderedPages.findIndex(pg => (art?.sourceKey ? pg.sourceKey === art.sourceKey : pg.fileName === art?.sourceFile)));
       selector.value = String(startIdx);
       document.getElementById('cropSourceImg').src = appState.renderedPages[startIdx].dataUrl;
       document.getElementById('cropSelection').classList.add('hidden');
@@ -4219,9 +4481,11 @@
         canvas.height = sh;
         canvas.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
 
-        const { artIdx, cardIdx } = appState.activeCropTarget;
-        appState.articles[artIdx].cards[cardIdx].artwork = canvas.toDataURL('image/png');
+        const { artId, cardIdx } = appState.activeCropTarget;
+        const card = appState.articles.find(a => a.id === artId)?.cards[cardIdx];
         closeCropModal();
+        if (!card) return showToast('That article is no longer on the sheet, so the picture was not added.', 'warning');
+        card.artwork = canvas.toDataURL('image/png');
         renderSheet();
         showToast('Cropped artwork inserted!', 'success');
       });
@@ -4248,6 +4512,7 @@
         id: 'art_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
         sourceFile: 'Manual Entry',
         modelName: profile.name,
+        modelId: profile.id,
         cards
       };
     }
@@ -4255,7 +4520,7 @@
     function startManualArticle() {
       if (!hasPickedModel()) return openModelPicker(startManualArticle, 'Which model is this article for?');
       appState.articles.push(createBlankArticleBlock());
-      syncNewBlocksWithSheetStage(appState.articles.length - 1);
+      syncNewBlocksWithSheetStage(appState.articles.slice(-1));
       renderSheet();
       const newIdx = appState.articles.length - 1;
       const firstCell = document.getElementById(`cell_${newIdx}_0_article`);
@@ -4285,7 +4550,7 @@
     })();
 
     document.getElementById('clearAllBtn').addEventListener('click', () => {
-      if (appState.articles.length && !confirm(`Clear the whole sheet (${appState.articles.length} article block(s)) and the uploaded techpacks?`)) return;
+      if (appState.articles.length && !confirm(`Clear the whole sheet (${appState.articles.length} article block(s)) and the uploaded techpacks?\n\nIf the app is open in another tab, the sheet is cleared there too.`)) return;
       const undoState = { articles: appState.articles, pages: appState.renderedPages, files: appState.uploadedFiles, raw: appState.lastRawFiles };
       appState.articles = [];
       appState.renderedPages = [];
@@ -4298,6 +4563,7 @@
       renderPdfReferencePages();
       showToast('Sheet cleared.', 'info', {
         label: 'Undo',
+        ms: 15000,
         onClick: () => {
           appState.articles = undoState.articles; appState.renderedPages = undoState.pages;
           appState.uploadedFiles = undoState.files; appState.lastRawFiles = undoState.raw;
@@ -4307,6 +4573,8 @@
     });
 
     document.getElementById('loadSampleBtn').addEventListener('click', () => {
+      const before = appState.articles;
+      if (before.length && !confirm(`Replace your sheet (${before.length} article block(s)) with the sample?`)) return;
       const samples = [
         { code: 'G9060AGA', size: 'GRADE SCHOOL (3.5-7)', colorMain: 'SEA SALT / RAIN CLOUD', colorAccent: 'TIMBERWOLF' },
         { code: 'P9060AGA', size: 'PRE SCHOOL (10.5-3)', colorMain: 'SEA SALT / RAIN CLOUD', colorAccent: 'TIMBERWOLF' },
@@ -4327,7 +4595,11 @@
         ]
       }));
       renderSheet();
-      showToast('Loaded 5-Block Sample Sheet (1 full A4 Page)!', 'success');
+      showToast('Loaded 5-Block Sample Sheet (1 full A4 Page)!', 'success', before.length ? {
+        label: 'Undo',
+        ms: 15000,
+        onClick: () => { appState.articles = before; renderSheet(); }
+      } : null);
     });
 
     // =========================================================================
@@ -4456,6 +4728,37 @@
       ws.addImage(imgId, { tl: at(x0, y0), br: at(x0 + w, y0 + h), editAs: 'oneCell' });
     }
 
+    // A4 pages with 5 blocks each, never splitting a block. Page breaks need a fixed print scale: Excel ignores
+    // them when "fit to page" is on. 4% stays free because column widths differ a little between computers.
+    const EXCEL_BLOCK_ROWS = 11;
+    function setExcelPages(ws, colCount, blockCount) {
+      const paper = { width: 595 - 36, height: 842 - 36 }; // A4 in points, without the 0.25 inch margins
+      let width = 0;
+      for (let c = 1; c <= colCount; c++) width += excelColPx(ws.getColumn(c).width || 8.43) * 0.75;
+      const heights = Array.from({ length: blockCount }, (_, b) => {
+        let h = 0;
+        for (let r = 1; r <= EXCEL_BLOCK_ROWS; r++) h += ws.getRow(b * EXCEL_BLOCK_ROWS + r).height || 15;
+        return h;
+      });
+      const pageHeights = heights.map((_, b) => (b % 5 ? 0 : heights.slice(b, b + 5).reduce((sum, h) => sum + h, 0)));
+      const byWidth = 96 * paper.width / width;
+      const byHeight = 96 * paper.height / Math.max(...pageHeights);
+      // Very long text: below 44% nobody can read the print, so such a page takes fewer blocks instead
+      const scale = Math.max(10, Math.min(100, Math.floor(Math.max(Math.min(byWidth, byHeight), Math.min(byWidth, 44)))));
+      ws.pageSetup.scale = scale;
+
+      const room = 96 * paper.height / scale;
+      let onPage = 0, used = 0;
+      heights.forEach((h, b) => {
+        if (onPage === 5 || (onPage && used + h > room)) {
+          ws.getRow(b * EXCEL_BLOCK_ROWS).addPageBreak(1, 16384); // below the last row of the block before
+          onPage = used = 0;
+        }
+        onPage++;
+        used += h;
+      });
+    }
+
     document.getElementById('exportExcelBtn').addEventListener('click', async () => {
       if (!appState.articles.length) {
         showToast('Add at least 1 article block (Add Blank Article) before exporting.', 'warning');
@@ -4477,7 +4780,10 @@
         const teamBgHex = getTeamColor(teamName).slice(1).toUpperCase();
         const teamFgHex = teamTextColor('#' + teamBgHex).slice(1).toUpperCase();
         const ws = workbook.addWorksheet(tabName, {
-          pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+          pageSetup: {
+            paperSize: 9, orientation: 'portrait', horizontalCentered: true, // A4
+            margins: { left: 0.25, right: 0.25, top: 0.25, bottom: 0.25, header: 0, footer: 0 }
+          }
         });
 
         const maxCards = Math.max(...appState.articles.map(a => (a.cards || []).length), 5);
@@ -4563,8 +4869,9 @@
             }
           }
 
-          currentRow += 11;
+          currentRow += EXCEL_BLOCK_ROWS;
         }
+        setExcelPages(ws, Math.max(...appState.articles.map(a => (a.cards || []).length)) * 2, appState.articles.length);
 
         const buffer = await workbook.xlsx.writeBuffer();
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -4894,7 +5201,7 @@
     const colorSuggest = { el: null, items: [], active: 0, target: null };
 
     // PROCESS COLOR: the whole cell holds colours. MATERIAL: colours go in brackets,
-    // e.g. "RP: P262WKA (AURA/127-42-32)", so only text inside "(...)" is suggested/corrected.
+    // e.g. "MATERIAL NAME (AURA/127-42-32)", so only text inside "(...)" is suggested/corrected.
     const COLOR_CELL_RE = /^cell_(\d+)_(\d+)_(color|material)$/;
 
     function isColorCell(el) {
